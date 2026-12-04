@@ -489,6 +489,30 @@ conversación. El prompt le exige al agente decir con qué texto exacto se va a
 quedar y esperar el visto bueno antes de guardar; con el texto vacío se vuelve
 al tono normal.
 
+## Gastos y compras anotados por chat
+
+Desde los números de `AgentSettings.bookkeeping_phones` (panel `/agente-whatsapp`, sección
+"Gastos y compras"; arranca con el de Jaime) Frosty anota la plata que salió, contada por
+texto, nota de voz o foto de una factura. Es una lista aparte de `owner_phones` a propósito:
+anotar gastos toca dinero y puede dársele a alguien del equipo sin darle el modo dueño.
+
+- **Gasto** (`anotar_gasto`): queda en `OperationalExpense` como pagado, con la categoría que
+  elige el modelo (las categorías activas van en el prompt) y el tipo de la categoría salvo que
+  diga otra cosa. Sale en `/gastos`.
+- **Compra de inventario** (`buscar_insumo` + `anotar_compra`): queda como `PurchaseOrder`
+  comprada, igual que "marcar comprado" en el panel: sube el stock y el último precio del
+  insumo. Insumos de dos negocios = dos órdenes. Un insumo que no existe se crea solo si la
+  persona lo confirma.
+- Nunca las dos cosas a la vez: analytics suma gastos y compras por separado y lo contaría doble.
+- El modelo entiende y elige; el código valida (monto mínimo $1.000, fecha no futura, fecha de
+  más de 45 días pide confirmación, un solo precio por item) y calcula todos los totales.
+- Por texto o voz anota de una; por foto primero dice lo que leyó y espera el sí. Quien anota
+  recibe la lectura larga de la imagen (`BOOKKEEPING_IMAGE_PROMPT`, renglón por renglón).
+- `BookkeepingEntry` es la bitácora del chat: `ultimos_anotados` y `anular_anotado` (7 días,
+  solo lo de ese mismo número; la compra anulada devuelve el stock).
+- Chats reales contra el modelo: `PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test
+  apps.whatsapp.test_contabilidad_con_el_modelo`.
+
 ## Límites conocidos (v1)
 
 - La cola de mensajes vive en memoria del proceso: un redeploy justo dentro de
