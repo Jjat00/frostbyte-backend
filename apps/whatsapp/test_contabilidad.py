@@ -343,6 +343,33 @@ class AnularTests(ContabilidadBase):
         self.vino_gato.refresh_from_db()
         self.assertEqual(self.vino_gato.cost_per_unit, Decimal("38000"))
 
+    def _anular_ultimas(self, *entradas):
+        for entrada in entradas:
+            self._tools(self.jaime)["anular_anotado"].invoke({"registro": entrada.pk})
+        self.vino_gato.refresh_from_db()
+        return self.vino_gato.cost_per_unit
+
+    def _comprar_vino(self, precio):
+        self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 1, "precio_unitario": precio}])
+        return BookkeepingEntry.objects.order_by("-pk").first()
+
+    def test_dos_compras_al_mismo_precio_anular_la_primera_deja_la_segunda(self):
+        a = self._comprar_vino(120000)
+        self._comprar_vino(120000)
+        self.assertEqual(self._anular_ultimas(a), Decimal("120000"))
+
+    def test_anular_las_dos_en_orden_vuelve_al_precio_de_antes(self):
+        a = self._comprar_vino(120000)
+        b = self._comprar_vino(38000)
+        self.assertEqual(self._anular_ultimas(a), Decimal("38000"))
+        self.assertEqual(self._anular_ultimas(b), Decimal("35000"))
+
+    def test_anular_las_dos_al_reves_tambien(self):
+        a = self._comprar_vino(120000)
+        b = self._comprar_vino(38000)
+        self.assertEqual(self._anular_ultimas(b), Decimal("120000"))
+        self.assertEqual(self._anular_ultimas(a), Decimal("35000"))
+
     def test_no_se_anula_lo_de_otro_ni_dos_veces(self):
         self._gasto(contact=self.empleada)
         entrada = BookkeepingEntry.objects.get()

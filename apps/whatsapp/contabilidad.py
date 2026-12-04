@@ -223,6 +223,49 @@ def build_prompt():
     )
 
 
+def _orden_clave(orden):
+    return (orden.purchased_at or orden.created_at, orden.pk)
+
+
+def _costo_vigente(insumo, anulada):
+    """(costo, proveedor) que le queda al insumo al anular la orden `anulada`.
+
+    Manda la última compra que siga en pie (del chat o del panel). Pero si
+    después de ella hubo compras por chat, la primera de esas guardó cómo
+    estaba el insumo justo antes (`previous_costs`), y eso incluye un ajuste
+    hecho a mano en el panel. Sin ninguna compra en pie, vuelve lo que había
+    antes de la primera compra anotada por chat. None si no hay de dónde
+    sacarlo: entonces no se toca.
+    """
+    clave = str(insumo.pk)
+    filas = (
+        PurchaseOrderItem.objects.filter(
+            raw_material=insumo,
+            is_purchased=True,
+            purchase_order__status=PurchaseOrder.Status.PURCHASED,
+        )
+        .exclude(purchase_order=anulada)
+        .select_related("purchase_order")
+    )
+    ultima = max(filas, key=lambda f: (_orden_clave(f.purchase_order), f.pk), default=None)
+    desde = _orden_clave(ultima.purchase_order) if ultima else None
+    entradas = [
+        e
+        for e in BookkeepingEntry.objects.filter(
+            kind=BookkeepingEntry.Kind.PURCHASE, purchase_order__isnull=False
+        ).select_related("purchase_order")
+        if clave in (e.previous_costs or {})
+        and (desde is None or _orden_clave(e.purchase_order) > desde)
+    ]
+    primera = min(entradas, key=lambda e: _orden_clave(e.purchase_order), default=None)
+    if primera is not None:
+        previo = primera.previous_costs[clave]
+        return Decimal(previo["cost"]), previo.get("supplier", "")
+    if ultima is not None:
+        return ultima.actual_unit_price, ultima.supplier or insumo.supplier
+    return None
+
+
 class ItemCompra(BaseModel):
     insumo_id: int | None = Field(
         None, description="ID del insumo (sale de buscar_insumo). Vacío solo si es nuevo."
@@ -644,7 +687,6 @@ def build_bookkeeping_tools(contact):
                 entrada.expense.mark_as_cancelled()
             elif entrada.kind == BookkeepingEntry.Kind.PURCHASE and entrada.purchase_order:
                 orden = entrada.purchase_order
-                previos = entrada.previous_costs or {}
                 for fila in orden.items.filter(is_purchased=True):
                     # Bloqueada y fresca: el mismo insumo puede venir en dos
                     # renglones, y otro número puede estar anotando a la vez
@@ -653,12 +695,9 @@ def build_bookkeeping_tools(contact):
                         Decimal("0"), insumo.current_stock - (fila.quantity_purchased or 0)
                     )
                     campos = ["current_stock", "updated_at"]
-                    previo = previos.get(str(insumo.pk))
-                    # El precio anterior vuelve solo si nadie lo cambió después:
-                    # una compra válida posterior manda sobre la anulada.
-                    if previo and insumo.cost_per_unit == fila.actual_unit_price:
-                        insumo.cost_per_unit = Decimal(previo["cost"])
-                        insumo.supplier = previo["supplier"]
+                    vigente = _costo_vigente(insumo, orden)
+                    if vigente is not None:
+                        insumo.cost_per_unit, insumo.supplier = vigente
                         campos += ["cost_per_unit", "supplier"]
                     insumo.save(update_fields=campos)
                     fila.is_purchased = False
