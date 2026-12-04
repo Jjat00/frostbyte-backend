@@ -874,7 +874,17 @@ def _thread_id(contact, rol=None):
     que ningún cliente pierde su memoria, y el dueño pidiendo como cliente usa
     ese mismo (su historial de pedidos de antes).
     """
-    if rol_efectivo(contact, rol) == EQUIPO:
+    return _hilo(contact, rol_efectivo(contact, rol))
+
+
+def _hilo(contact, rol):
+    """El nombre del hilo de un rol, sin volver a preguntar por el permiso.
+
+    Solo para deshacer lo que ya hizo un turno (discard_turn): si a mitad del
+    turno sacaron el número de la lista, el turno igual quedó escrito en el
+    hilo del equipo y es ahí donde hay que borrarlo.
+    """
+    if rol == EQUIPO:
         return f"wa:equipo:{contact.phone}"
     return f"wa:{contact.phone}"
 
@@ -1130,6 +1140,13 @@ def run_turn(
         sticker_urge=urge,
         puede_cambiar_de_rol=False,
     )
+    if turn_ctx.enviados:
+        # Lo que el primero ya puso en el chat (una foto mandada en paralelo
+        # con el cambio): el segundo no lo sabe por su hilo y lo repetiría
+        user_text = (
+            f"[Nota interna: con este mismo mensaje ya se le mandó "
+            f"{', '.join(turn_ctx.enviados)}. No lo repitas.]\n{user_text}"
+        )
     # El primero ya cambió el modo del contacto: no se puede descartar
     return _un_turno(contact, user_text, nuevo, otro_ctx)._replace(mutated=True)
 
@@ -1223,9 +1240,11 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None, ro
     from langchain_core.messages import RemoveMessage
     from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-    rol = rol_efectivo(contact, rol)
+    # El rol del turno tal cual, aunque el número ya no tenga permiso: aquí
+    # solo se borra lo que ese turno escribió en su hilo (ver _hilo)
+    rol = rol or rol_efectivo(contact)
     agent = _build_agent(contact, rol=rol)
-    config = {"configurable": {"thread_id": _thread_id(contact, rol)}}
+    config = {"configurable": {"thread_id": _hilo(contact, rol)}}
     actual = agent.get_state(config).values.get("messages", []) or []
     if previous is not None and after is not None:
         if tuple(m.id for m in actual) == tuple(after):

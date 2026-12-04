@@ -34,7 +34,7 @@ from . import kapso
 from . import missing
 from . import stickers as stickers_media
 from .models import AgentSettings, Sticker, StickerDraft, WhatsAppContact
-from .roles import EQUIPO, custodiar, es_del_equipo, es_dueno, puede_anotar, rol_efectivo
+from .roles import CLIENTE, EQUIPO, custodiar, en_modo_cliente, es_del_equipo, es_dueno, puede_anotar, rol_efectivo
 
 logger = logging.getLogger(__name__)
 
@@ -487,8 +487,12 @@ def _aviso_al_hilo_del_dueno(numero, aviso):
             logger.warning("Hilo del dueño %s ocupado: el aviso no quedó en su hilo", numero)
             return
         try:
-            # En el hilo de Frosty Equipo, que es el que le contesta los avisos
+            # En el hilo de Frosty Equipo, que es el que le contesta los avisos.
+            # Si está pidiendo como cliente, también en ese: su respuesta llega
+            # allá primero, y Clientes la reconoce y se la pasa al equipo.
             record_messages(dueno, [("assistant", aviso)], rol=EQUIPO)
+            if en_modo_cliente(dueno):
+                record_messages(dueno, [("assistant", aviso)], rol=CLIENTE)
         finally:
             lock.release()
     except Exception:
@@ -572,6 +576,9 @@ class TurnContext:
         # agente. El segundo turno ya no puede volver a cambiar.
         self.puede_cambiar_de_rol = puede_cambiar_de_rol
         self.nuevo_rol = None
+        # Lo que ya salió al chat en este turno, dicho para el modelo. Si el
+        # mensaje pasa al otro agente, se le cuenta para que no lo repita.
+        self.enviados = []
 
     @property
     def can_send(self):
@@ -1716,6 +1723,11 @@ def build_tools(contact, turn=None, rol=None):
         Args:
             producto_slug: slug del producto, tal como sale de consultar_menu o buscar_producto
         """
+        if turn.nuevo_rol:
+            return (
+                "Este mensaje ya pasó al otro chat: no mandes nada más desde aquí. "
+                f"Tu respuesta es EXACTAMENTE {SILENCE_MARK}."
+            )
         product = Product.objects.filter(slug=producto_slug, is_active=True).first()
         if product is None:
             return (
@@ -1731,6 +1743,7 @@ def build_tools(contact, turn=None, rol=None):
         if result is None:
             return "No se pudo mandar la foto. Sigue con texto y no la menciones."
         turn.posted = True
+        turn.enviados.append(f"la foto de {product.name}")
         return f"Foto de {product.name} enviada. El cliente ya la vio: no la describas."
 
     @tool
@@ -1747,6 +1760,11 @@ def build_tools(contact, turn=None, rol=None):
             texto: la pregunta completa, con el resumen o el total si aplica
             opciones: entre 2 y 3 respuestas, de máximo 20 caracteres cada una
         """
+        if turn.nuevo_rol:
+            return (
+                "Este mensaje ya pasó al otro chat: no mandes nada más desde aquí. "
+                f"Tu respuesta es EXACTAMENTE {SILENCE_MARK}."
+            )
         choices = [str(o).strip() for o in opciones if str(o).strip()][:3]
         if len(choices) < 2:
             return "Los botones necesitan al menos dos opciones. Pregúntalo con texto normal."
@@ -1765,6 +1783,7 @@ def build_tools(contact, turn=None, rol=None):
         if result is None:
             return "No se pudieron mandar los botones. Haz la misma pregunta con texto normal."
         turn.posted = True
+        turn.enviados.append(f"unos botones con la pregunta «{texto[:80]}»")
         return (
             "Botones enviados con esa pregunta. YA ESTÁ DICHA: no la repitas en texto, "
             "responde solo la marca de silencio de la regla 11 y espera a que el cliente "

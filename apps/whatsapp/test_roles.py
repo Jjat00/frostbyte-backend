@@ -323,3 +323,83 @@ class PasarDeUnAgenteAlOtroTests(RolesBase):
         with patch("apps.whatsapp.agent.record_messages") as record:
             _aviso_al_hilo_del_dueno(JAIME, "🔔 Ana está esperando a una persona")
         self.assertEqual(record.call_args.kwargs.get("rol"), EQUIPO)
+
+
+class LoQueCodexEncontroTests(RolesBase):
+    """El paso de un agente al otro no duplica envíos, los avisos llegan a
+    quien los va a contestar y el descarte borra en el hilo del turno."""
+
+    def test_las_tools_de_paso_terminan_el_turno(self):
+        turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
+        equipo = {t.name: t for t in build_tools(self.jaime, turn)}
+        cliente = {t.name: t for t in build_tools(self.jaime, turn, CLIENTE_ROL)}
+        self.assertTrue(equipo["pedir_como_cliente"].return_direct)
+        self.assertTrue(cliente["volver_al_equipo"].return_direct)
+
+    def test_tras_el_paso_no_sale_nada_mas_desde_el_primer_agente(self):
+        self.mango.image_url = "https://r2.example/mango.png"
+        self.mango.save()
+        turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
+        tools = {t.name: t for t in build_tools(self.jaime, turn)}
+        tools["pedir_como_cliente"].invoke({})
+        with patch("apps.whatsapp.tools.kapso.send_image") as enviar:
+            salida = tools["enviar_foto_producto"].invoke({"producto_slug": self.mango.slug})
+        enviar.assert_not_called()
+        self.assertIn("ya pasó al otro chat", salida)
+        self.assertFalse(turn.posted)
+
+    def test_el_segundo_agente_sabe_lo_que_ya_salio(self):
+        textos = []
+
+        def falso(contact, texto, rol, turn_ctx):
+            textos.append(texto)
+            if rol == EQUIPO:
+                turn_ctx.enviados.append("la foto de Mango Biche")
+                turn_ctx.nuevo_rol = CLIENTE_ROL
+            return AgentTurn(replies=("ok",), message_ids=(), mutated=False, rol=rol)
+
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            run_turn(self.jaime, "muéstrame el mango y pídeme uno", "pn1", "wamid.1")
+        self.assertEqual(textos[0], "muéstrame el mango y pídeme uno")
+        self.assertIn("ya se le mandó la foto de Mango Biche", textos[1])
+        self.assertTrue(textos[1].endswith("muéstrame el mango y pídeme uno"))
+
+    def test_el_aviso_tambien_llega_al_dueno_que_esta_pidiendo(self):
+        from .tools import _aviso_al_hilo_del_dueno
+
+        pasar_a_cliente(self.jaime)
+        with patch("apps.whatsapp.agent.record_messages") as record:
+            _aviso_al_hilo_del_dueno(JAIME, "🔔 Ana está esperando a una persona")
+        self.assertEqual(
+            [c.kwargs.get("rol") for c in record.call_args_list], [EQUIPO, CLIENTE_ROL]
+        )
+        self.assertIn("aviso 🔔", build_system_prompt(
+            self.jaime, TurnContext(phone_number_id="pn1", message_id="w"), CLIENTE_ROL
+        ))
+
+    def test_el_descarte_borra_en_el_hilo_del_turno_aunque_quiten_el_permiso(self):
+        from .agent import discard_turn
+
+        config = AgentSettings.load()
+        config.owner_phones = ""
+        config.bookkeeping_phones = ""
+        config.save()
+        hilos = []
+
+        class Falso:
+            def get_state(self, cfg):
+                hilos.append(cfg["configurable"]["thread_id"])
+
+                class Estado:
+                    values = {"messages": []}
+
+                return Estado()
+
+            def update_state(self, *a, **k):
+                pass
+
+        with patch("apps.whatsapp.agent._build_agent", return_value=Falso()):
+            discard_turn(self.jaime, ("m1",), rol=EQUIPO)
+        self.assertEqual(hilos, [f"wa:equipo:{JAIME}"])

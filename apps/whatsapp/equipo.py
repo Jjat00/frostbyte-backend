@@ -97,7 +97,9 @@ equipo para hacer un pedido o para probar cómo atiendes. Atiéndelo exactamente
 cualquier cliente, con las mismas reglas y sin atajos: sus pedidos son reales y entran a la \
 cocina. Si te pide algo del negocio (cambiar la carta, anotar un gasto, los stickers, el \
 tono) o dice que ya terminó y quiere volver, usa volver_al_equipo: su mensaje pasa al chat \
-del equipo y tú no escribes nada más."""
+del equipo y tú no escribes nada más. Lo mismo si arriba ves un aviso 🔔 de otro cliente \
+esperando a una persona y lo que escribe es la respuesta a ese aviso: eso lo atiende el \
+equipo."""
 
 
 def build_prompt(contact, config=None):
@@ -142,7 +144,9 @@ def build_team_tools(contact, turn, compartidas, propias):
 
 
 def _pedir_como_cliente(contact, turn):
-    @tool
+    # return_direct: el turno de Equipo termina aquí, sin otra vuelta del
+    # modelo que mande algo que Clientes luego repetiría
+    @tool(return_direct=True)
     def pedir_como_cliente() -> str:
         """Pasa a esta persona a la atención de clientes para que pida como
         cualquiera (a domicilio, para recoger o en el local) o pruebe cómo
@@ -167,7 +171,7 @@ def volver_al_equipo_tool(contact, turn):
     """La tool con la que Frosty Clientes regresa al equipo. Solo se arma
     para un número del equipo, y aun así vuelve a mirarlo al llamarla."""
 
-    @tool
+    @tool(return_direct=True)
     def volver_al_equipo() -> str:
         """Regresa a esta persona al chat del equipo: úsala si pide algo del
         negocio (la carta, gastos, stickers, el tono) o dice que ya terminó
