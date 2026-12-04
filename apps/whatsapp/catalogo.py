@@ -805,7 +805,14 @@ def _quitar_creado(registro):
     if registro.kind == CatalogChange.Kind.PRODUCT_CREATED:
         # Cambiarle el precio o el nombre a un tamaño no toca el updated_at del
         # producto: se miran también sus tamaños, creados antes del registro.
-        tocado = tocado or objeto.variants.filter(updated_at__gt=registro.created_at).exists()
+        # Bloqueados (después del producto, como en renombrar) para que un
+        # cambio de precio al tiempo no se cuele entre la revisión y el borrado.
+        tamanos = list(
+            ProductVariant.objects.select_for_update()
+            .filter(product_id=objeto.pk)
+            .order_by("pk")
+        )
+        tocado = tocado or any(v.updated_at > registro.created_at for v in tamanos)
     if tocado or _dependientes(objeto):
         return (
             f"{registro.label} cambió o se le agregó algo después de crearlo, así que no lo "
