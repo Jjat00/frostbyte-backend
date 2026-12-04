@@ -329,12 +329,14 @@ class LoQueCodexEncontroTests(RolesBase):
     """El paso de un agente al otro no duplica envíos, los avisos llegan a
     quien los va a contestar y el descarte borra en el hilo del turno."""
 
-    def test_las_tools_de_paso_terminan_el_turno(self):
+    def test_las_tools_de_paso_no_cortan_si_se_niegan(self):
+        """El corte lo hace el middleware cuando el paso ocurre. Con
+        return_direct, una negativa del custodio saldría tal cual al chat."""
         turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
         equipo = {t.name: t for t in build_tools(self.jaime, turn)}
         cliente = {t.name: t for t in build_tools(self.jaime, turn, CLIENTE_ROL)}
-        self.assertTrue(equipo["pedir_como_cliente"].return_direct)
-        self.assertTrue(cliente["volver_al_equipo"].return_direct)
+        self.assertFalse(equipo["pedir_como_cliente"].return_direct)
+        self.assertFalse(cliente["volver_al_equipo"].return_direct)
 
     def test_tras_el_paso_no_sale_nada_mas_desde_el_primer_agente(self):
         self.mango.image_url = "https://r2.example/mango.png"

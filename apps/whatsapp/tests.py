@@ -6179,6 +6179,14 @@ class DomiciliosQueVuelvenTests(TestCase):
         otro.refresh_from_db()
         self.assertIsNone(otro.delivery_notified_at)
 
+    def test_el_equipo_no_le_gasta_el_cupo_a_los_clientes(self):
+        """Si los primeros candidatos son del equipo y ocupan el cupo, ningún
+        cliente recibiría nunca el aviso."""
+        config = AgentSettings.load()
+        config.owner_phones = self.contact.phone
+        config.save()
+        self.assertNotIn(self.contact, self.domicilios.pendientes())
+
     def test_al_equipo_no_se_le_manda_el_aviso(self):
         """Es un empujón para clientes; el equipo prende los domicilios él
         mismo, y avisarle lo dejaría cambiando de agente en su chat."""

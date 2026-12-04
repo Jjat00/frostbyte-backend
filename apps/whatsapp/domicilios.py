@@ -217,8 +217,12 @@ def pendientes(ahora=None):
         human_handoff=False,
     ).order_by("delivery_missed_at")
 
+    from .roles import es_del_equipo
+
     listos = []
     for contact in candidatos:
+        if es_del_equipo(contact):
+            continue  # el aviso es para clientes (ver avisar); no gasta cupo
         if contact.human_until and contact.human_until > ahora:
             continue  # alguien del equipo está atendiendo ahora mismo
         if not contact.last_phone_number_id:

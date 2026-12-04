@@ -810,10 +810,12 @@ def _cortar_tras_el_paso(turn):
     """Termina el turno en cuanto una tool pidió pasar el mensaje al otro
     agente (ver equipo.py).
 
-    `return_direct` en las tools de paso no basta: LangChain solo corta si
-    TODAS las tools de esa tanda lo tienen, y el modelo puede llamar el paso
-    junto con otra. Sin esto volvería a pensar con sus tools, ya con el
-    mensaje entregado al otro agente.
+    Con un middleware y no con `return_direct` en las tools de paso: LangChain
+    solo corta por `return_direct` si TODAS las tools de esa tanda lo tienen
+    (el modelo puede llamar el paso junto con otra), y cortaría igual si el
+    custodio negó el paso, mandando la negativa interna como respuesta. Sin
+    esto volvería a pensar con sus tools, ya con el mensaje entregado al otro
+    agente.
     """
     from langchain.agents.middleware import before_model
 

@@ -144,9 +144,11 @@ def build_team_tools(contact, turn, compartidas, propias):
 
 
 def _pedir_como_cliente(contact, turn):
-    # return_direct: el turno de Equipo termina aquí, sin otra vuelta del
-    # modelo que mande algo que Clientes luego repetiría
-    @tool(return_direct=True)
+    # El turno de Equipo termina en cuanto esto cambia el rol (ver
+    # agent._cortar_tras_el_paso). No lleva return_direct: si el custodio la
+    # niega, el modelo tiene que seguir y contestar, no mandar la negativa
+    # interna tal cual al chat.
+    @tool
     def pedir_como_cliente() -> str:
         """Pasa a esta persona a la atención de clientes para que pida como
         cualquiera (a domicilio, para recoger o en el local) o pruebe cómo
@@ -171,7 +173,7 @@ def volver_al_equipo_tool(contact, turn):
     """La tool con la que Frosty Clientes regresa al equipo. Solo se arma
     para un número del equipo, y aun así vuelve a mirarlo al llamarla."""
 
-    @tool(return_direct=True)
+    @tool
     def volver_al_equipo() -> str:
         """Regresa a esta persona al chat del equipo: úsala si pide algo del
         negocio (la carta, gastos, stickers, el tono) o dice que ya terminó
