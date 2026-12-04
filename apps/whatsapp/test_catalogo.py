@@ -264,3 +264,29 @@ class DeshacerTests(CatalogoBase):
         self.assertIn("no lo hizo él", self._call("deshacer_cambio_carta", contact=self.socio, cambio=cambio.pk))
         CatalogChange.objects.update(created_at=timezone.now() - timedelta(days=8))
         self.assertIn("más de 7 días", self._call("deshacer_cambio_carta", cambio=cambio.pk))
+
+    def test_apagar_prender_apagar_no_deja_deshacer_el_primero(self):
+        """El valor coincide con el del cambio 1, pero hubo decisiones después."""
+        for activo in (False, True, False):
+            self._call("activar_producto", producto_id=self.mango.pk, activo=activo)
+        primero = CatalogChange.objects.order_by("created_at", "pk").first()
+        salida = self._call("deshacer_cambio_carta", cambio=primero.pk)
+        self.assertIn("cambió otra vez", salida)
+        self.mango.refresh_from_db()
+        self.assertFalse(self.mango.is_active)
+
+    def test_lo_tocaron_en_el_panel_aunque_sea_otra_cosa(self):
+        self._call("activar_producto", producto_id=self.mango.pk, activo=False)
+        self.mango.refresh_from_db()
+        self.mango.description = "nueva descripción"
+        self.mango.save()
+        salida = self._call("deshacer_cambio_carta", cambio=CatalogChange.objects.get().pk)
+        self.assertIn("cambió otra vez", salida)
+
+    def test_deshacer_el_ultimo_de_una_serie_si_funciona(self):
+        self._call("activar_producto", producto_id=self.mango.pk, activo=False)
+        self._call("activar_producto", producto_id=self.mango.pk, activo=True)
+        ultimo = CatalogChange.objects.order_by("-created_at", "-pk").first()
+        self.assertIn("Deshecho", self._call("deshacer_cambio_carta", cambio=ultimo.pk))
+        self.mango.refresh_from_db()
+        self.assertFalse(self.mango.is_active)

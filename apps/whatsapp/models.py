@@ -952,6 +952,15 @@ class CatalogChange(models.Model):
     )
     before = models.TextField(blank=True, verbose_name="Antes")
     after = models.TextField(blank=True, verbose_name="Después")
+    target_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Versión del producto o categoría",
+        help_text=(
+            "Su updated_at justo después del cambio. Si ya no coincide, alguien lo tocó "
+            "después (por chat o desde el panel) y deshacer pisaría eso."
+        ),
+    )
     reverted_at = models.DateTimeField(null=True, blank=True, verbose_name="Deshecho")
     created_at = models.DateTimeField(auto_now_add=True)
 

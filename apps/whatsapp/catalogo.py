@@ -203,6 +203,7 @@ def build_catalog_tools(contact):
                 product=producto,
                 before=str(not activo),
                 after=str(activo),
+                target_updated_at=producto.updated_at,
             )
         texto = f"{producto.name} quedó {_estado(activo)} (cambio {cambio.pk})."
         if activo and not producto.category.is_active:
@@ -239,6 +240,7 @@ def build_catalog_tools(contact):
                 category=categoria,
                 before=str(not activo),
                 after=str(activo),
+                target_updated_at=categoria.updated_at,
             )
         activos = categoria.products.filter(is_active=True).count()
         if activo:
@@ -292,9 +294,11 @@ def build_catalog_tools(contact):
                 product=producto,
                 before=anterior,
                 after=url,
+                target_updated_at=producto.updated_at,
             )
             # Consumida: que la próxima no se vuelva a usar sin querer
-            StickerDraft.objects.filter(pk=draft.pk).delete()
+            # (si mientras tanto llegó otra foto, esa se queda)
+            StickerDraft.objects.filter(pk=draft.pk, created_at=draft.created_at).delete()
         return f"Listo, {producto.name} ya tiene la foto nueva en la carta (cambio {cambio.pk})."
 
     @tool
@@ -347,9 +351,11 @@ def build_catalog_tools(contact):
             if objeto is None:
                 return "Eso ya no existe en la carta."
             actual = getattr(objeto, campo)
-            if str(actual) != registro.after:
-                # Alguien lo cambió después (otro chat o el panel): devolverlo a
-                # lo de antes pisaría ese cambio sin que nadie lo sepa.
+            if str(actual) != registro.after or objeto.updated_at != registro.target_updated_at:
+                # Alguien lo tocó después (otro cambio por chat, un deshacer o el
+                # panel): devolverlo a lo de antes pisaría eso sin que nadie lo
+                # sepa. Comparar solo el valor no basta: apagar, prender y volver
+                # a apagar deja el mismo valor que el primer cambio.
                 return (
                     f"{objeto.name} cambió otra vez después de eso, así que no lo toqué. "
                     "Dile cómo está ahora y pregúntale qué quiere."
