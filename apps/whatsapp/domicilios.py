@@ -340,10 +340,16 @@ def avisar(contact, ahora=None):
     from apps.orders.models import StoreSettings
 
     from .agent import discard_turn, run_turn
-    from .roles import CLIENTE, pasar_a_cliente
+    from .roles import CLIENTE, es_del_equipo
     from .worker import _deliver, _phone_lock, turno_vivo
 
     ahora = ahora or timezone.now()
+    if es_del_equipo(contact):
+        # El aviso es un empujón para clientes. Quien es del equipo sabe que
+        # volvieron los domicilios (los prende el equipo), y avisarle lo
+        # dejaría hablando con Clientes o con Equipo según la hora, en medio
+        # de su propio chat del negocio.
+        return None
     if turno_vivo(contact.phone):
         # Escribió entre el barrido y este momento: lo atiende el camino
         # normal, que además ya sabe que hay domicilios
@@ -385,8 +391,8 @@ def avisar(contact, ahora=None):
             # quedaría con la foto de un domicilio que no le vamos a ofrecer.
             # Para entregar el texto sí se usa, en _deliver.
             #
-            # Con Frosty Clientes aunque sea alguien del equipo: el aviso es
-            # de un pedido que quiso hacer, y solo ese agente toma pedidos.
+            # Siempre Frosty Clientes: solo ese agente toma pedidos (y al
+            # equipo este aviso no le llega, ver arriba)
             rol=CLIENTE,
         )
         if not turn.replies and turn.sticker is None:
@@ -417,10 +423,6 @@ def avisar(contact, ahora=None):
                 )
             return turn
     logger.info("Se le avisó a %s que los domicilios ya están activos", contact.phone)
-    # Alguien del equipo que quiso pedir: el aviso lo dio Clientes, y su
-    # respuesta ("sí, mándalo") tiene que volver a Clientes aunque su modo
-    # cliente hubiera caducado. Solo si el aviso de verdad sale.
-    pasar_a_cliente(contact)
     _deliver(contact, phone_number_id, turn)
     return turn
 

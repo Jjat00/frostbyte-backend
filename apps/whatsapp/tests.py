@@ -6179,14 +6179,24 @@ class DomiciliosQueVuelvenTests(TestCase):
         otro.refresh_from_db()
         self.assertIsNone(otro.delivery_notified_at)
 
-    def test_al_dueno_que_quiso_pedir_le_avisa_clientes_y_su_respuesta_vuelve_alla(self):
-        """El aviso lo da Frosty Clientes y deja al dueño pidiendo como cliente
-        aunque su modo hubiera caducado: el "sí" que conteste va a Clientes."""
-        from .roles import CLIENTE, rol_del_turno
-
+    def test_al_equipo_no_se_le_manda_el_aviso(self):
+        """Es un empujón para clientes; el equipo prende los domicilios él
+        mismo, y avisarle lo dejaría cambiando de agente en su chat."""
         config = AgentSettings.load()
         config.owner_phones = self.contact.phone
         config.save()
+        with patch("apps.whatsapp.agent.run_turn") as run, patch(
+            "apps.whatsapp.kapso.send_text"
+        ) as enviar:
+            self.assertIsNone(self.domicilios.avisar(self.contact))
+        run.assert_not_called()
+        enviar.assert_not_called()
+        self.contact.refresh_from_db()
+        self.assertIsNone(self.contact.delivery_notified_at)
+
+    def test_un_cliente_recibe_el_aviso_desde_clientes(self):
+        from .roles import CLIENTE
+
         roles_pedidos = []
 
         def mirar(contact, texto, **kwargs):
@@ -6198,22 +6208,6 @@ class DomiciliosQueVuelvenTests(TestCase):
         ), patch("apps.whatsapp.kapso.send_text"):
             self.assertIsNotNone(self.domicilios.avisar(self.contact))
         self.assertEqual(roles_pedidos, [CLIENTE])
-        self.contact.refresh_from_db()
-        self.assertEqual(rol_del_turno(self.contact), CLIENTE)
-
-    def test_si_el_aviso_no_sale_el_dueno_no_queda_pidiendo(self):
-        from .roles import EQUIPO, rol_del_turno
-
-        config = AgentSettings.load()
-        config.owner_phones = self.contact.phone
-        config.save()
-        callado = AgentTurn(replies=(), message_ids=(), mutated=False)
-        with patch("apps.whatsapp.agent.run_turn", return_value=callado), patch(
-            "apps.whatsapp.worker.MESSAGE_GAP_SECONDS", 0
-        ), patch("apps.whatsapp.kapso.send_text"):
-            self.domicilios.avisar(self.contact)
-        self.contact.refresh_from_db()
-        self.assertEqual(rol_del_turno(self.contact), EQUIPO)
 
     def test_si_escribe_y_le_contestan_mientras_piensa_no_sale_el_aviso(self):
         """El turno normal entra, contesta y termina mientras el modelo prepara
