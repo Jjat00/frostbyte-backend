@@ -102,9 +102,9 @@ def _destination(phone, order=None):
 
     El pedido guarda el número que el staff puede llamar. Si WhatsApp oculta el
     del cliente (contacto por BSUID), ese celular lo dio él y el mensaje debe
-    salir por su identidad de WhatsApp, no por el celular. Manda el chat desde
-    el que se hizo el pedido: dos contactos pueden haber dado el mismo celular
-    y el aviso no puede llegarle al que no lo pidió.
+    salir por su identidad de WhatsApp, no por el celular: para eso está el
+    vínculo con el chat desde el que se hizo el pedido. Dos contactos pueden
+    haber dado el mismo celular y el aviso no puede llegarle al que no lo pidió.
     """
     from .models import WhatsAppContact
 
@@ -112,9 +112,10 @@ def _destination(phone, order=None):
         contact = order.whatsapp_contacts.order_by("pk").first()
         if contact is not None:
             return contact, contact.phone
+    # Sin vínculo, solo un contacto cuyo número de WhatsApp ES ese teléfono.
+    # Nunca uno que lo haya dado como celular de contacto: eso lo escribe el
+    # cliente y no prueba que el pedido sea suyo.
     contact = WhatsAppContact.objects.filter(phone=phone).first()
-    if contact is None and phone:
-        contact = WhatsAppContact.objects.filter(contact_phone=phone).first()
     return contact, (contact.phone if contact else phone)
 
 

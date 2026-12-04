@@ -1388,7 +1388,16 @@ class ClientesSinNumeroTests(TestCase):
         contact = WhatsAppContact.objects.create(
             phone=BSUID, wa_user_id=BSUID, contact_phone="573001234567"
         )
-        self.assertEqual(_destination("573001234567"), (contact, BSUID))
+        order = Order.objects.create(
+            source=Order.Source.WHATSAPP, customer_phone="573001234567", customer_name="Dayana"
+        )
+        contact.orders.add(order)
+        self.assertEqual(_destination("573001234567", order), (contact, BSUID))
+        # Sin vínculo, haber dado ese celular no basta para recibir el aviso
+        suelto = Order.objects.create(
+            source=Order.Source.WHATSAPP, customer_phone="573001234567", customer_name="Otra"
+        )
+        self.assertEqual(_destination("573001234567", suelto), (None, "573001234567"))
         normal = WhatsAppContact.objects.create(phone=PHONE)
         self.assertEqual(_destination(PHONE), (normal, PHONE))
 
@@ -1504,23 +1513,58 @@ class CelularAjenoNoAbrePedidosTests(TestCase):
         otro.orders.add(suyo)
         self.assertEqual(_destination(suyo.customer_phone, suyo), (otro, "CO.9999999999"))
 
-    def test_la_migracion_solo_liga_pedidos_que_aparecen_en_su_chat(self):
+    def test_la_migracion_solo_liga_lo_que_el_agente_confirmo_en_ese_chat(self):
+        """Prueba de que un pedido salió de un chat: el agente lo confirmó ahí
+        apenas lo creó. Una mención del cliente, o una posterior, no cuenta."""
         import importlib
+        from datetime import timedelta
 
         from django.apps import apps as django_apps
 
         migracion = importlib.import_module("apps.whatsapp.migrations.0024_pedidos_del_chat")
         self.contact.orders.clear()
-        WhatsAppContact.objects.filter(pk=self.contact.pk).update(contact_phone=self.VICTIMA)
-        ChatMessage.objects.create(
-            wamid="wamid.confirmacion",
-            phone=BSUID,
-            direction=ChatMessage.Direction.OUTBOUND,
-            body=f"Listo, tu pedido {self.propio.order_number} quedó registrado",
+        ahora = timezone.now()
+        WhatsAppContact.objects.filter(pk=self.contact.pk).update(
+            created_at=ahora - timedelta(days=30), contact_phone="573112223344"
         )
-        Order.objects.filter(pk=self.ajeno.pk).update(created_at=timezone.now())
+        # Suyo, aunque lleve un celular distinto al que tiene guardado hoy
+        Order.objects.filter(pk=self.propio.pk).update(created_at=ahora - timedelta(days=3))
+        Order.objects.filter(pk=self.ajeno.pk).update(created_at=ahora - timedelta(days=2))
+
+        def mensaje(wamid, cuerpo, cuando, **extra):
+            m = ChatMessage.objects.create(
+                wamid=wamid, phone=BSUID, body=cuerpo, **extra
+            )
+            ChatMessage.objects.filter(pk=m.pk).update(created_at=cuando)
+
+        agente = {"direction": ChatMessage.Direction.OUTBOUND, "author": ChatMessage.Author.AGENT}
+        mensaje(
+            "wamid.1",
+            f"Listo, tu pedido {self.propio.order_number} quedó registrado",
+            ahora - timedelta(days=3) + timedelta(seconds=5),
+            **agente,
+        )
+        # El cliente nombra el pedido ajeno y el agente se lo describe días después
+        mensaje(
+            "wamid.2",
+            f"y el {self.ajeno.order_number}?",
+            ahora - timedelta(days=1),
+            direction=ChatMessage.Direction.INBOUND,
+        )
+        mensaje(
+            "wamid.3",
+            f"El pedido {self.ajeno.order_number} va en camino",
+            ahora - timedelta(days=1) + timedelta(seconds=5),
+            **agente,
+        )
         migracion.vincular_pedidos_anteriores(django_apps, None)
         self.assertEqual(list(self.contact.orders.all()), [self.propio])
+
+    def test_el_panel_tampoco_le_atribuye_el_pedido_ajeno(self):
+        from .api import _orders_of
+
+        numeros = [o["order_number"] for o in _orders_of(self.contact)]
+        self.assertEqual(numeros, [self.propio.order_number])
 
     def test_su_propio_domicilio_si_lo_ve_aunque_lleve_el_celular(self):
         self.assertEqual(self.propio.customer_phone, self.VICTIMA, "el equipo ve a quién llamar")

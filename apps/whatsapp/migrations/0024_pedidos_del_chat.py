@@ -4,43 +4,44 @@ from django.db import migrations, models
 
 
 def vincular_pedidos_anteriores(apps, schema_editor):
-    """Los pedidos que ya hicieron por chat los clientes con número oculto.
+    """Los pedidos que ya habían hecho por chat los clientes con número oculto.
 
     Antes de este vínculo, un cliente identificado por BSUID reconocía sus
-    domicilios por el celular que había dado. Para no quitarle su historial
-    ni un pedido en curso el día del despliegue, se ligan a su chat los
-    pedidos que tomó el agente (source=whatsapp) con ese celular, creados
-    después de que el contacto existiera Y cuyo número aparece en ese mismo
-    chat (la confirmación del pedido lo lleva). El celular solo no basta: es
-    justo lo que no se puede creer. Los pedidos de ese celular hechos por
-    otras vías (panel, mesa) ya no le quedan visibles.
+    domicilios por el celular que había dado, y ese celular no prueba nada:
+    lo escribe él. Lo que sí prueba que un pedido salió de un chat es que el
+    agente lo confirmó EN ese chat apenas lo creó. En prod (04-12-2026) las 24
+    confirmaciones salieron entre 2 y 11 segundos después del pedido; se da un
+    margen de 2 minutos. No basta cualquier mención: un mensaje del cliente o
+    una consulta posterior pueden nombrar un pedido que no es suyo.
     """
     import re
+    from datetime import timedelta
 
     WhatsAppContact = apps.get_model("whatsapp", "WhatsAppContact")
-    Order = apps.get_model("orders", "Order")
     ChatMessage = apps.get_model("whatsapp", "ChatMessage")
+    Order = apps.get_model("orders", "Order")
     bsuid = re.compile(r"^[A-Z]{2}\.[A-Za-z0-9.]+$")  # kapso.BSUID_RE
-    for contact in WhatsAppContact.objects.exclude(contact_phone=""):
+    numero = re.compile(r"\b\d{8}-[0-9A-F]{6}\b")
+    margen = timedelta(minutes=2)
+    for contact in WhatsAppContact.objects.all():
         if not bsuid.match(contact.phone):
             continue
-        digits = re.sub(r"\D", "", contact.contact_phone)[-10:]
-        if len(digits) < 10:
-            continue
-        pedidos = Order.objects.filter(
-            source="whatsapp",
-            customer_phone__endswith=digits,
-            created_at__gte=contact.created_at,
-        )
-        contact.orders.add(
-            *[
-                pedido
-                for pedido in pedidos
-                if ChatMessage.objects.filter(
-                    phone=contact.phone[:30], body__contains=pedido.order_number
-                ).exists()
-            ]
-        )
+        mensajes = ChatMessage.objects.filter(
+            phone=contact.phone[:30], direction="outbound", author="agent"
+        ).values_list("body", "created_at")
+        confirmados = []
+        for cuerpo, enviado in mensajes:
+            numeros = set(numero.findall(cuerpo or ""))
+            if not numeros:
+                continue
+            confirmados += Order.objects.filter(
+                order_number__in=numeros,
+                source="whatsapp",
+                created_at__gte=max(contact.created_at, enviado - margen),
+                created_at__lte=enviado,
+            )
+        if confirmados:
+            contact.orders.add(*confirmados)
 
 
 class Migration(migrations.Migration):

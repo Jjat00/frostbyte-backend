@@ -275,19 +275,14 @@ def _orders_of(contact, limit=5):
 
     Mismo criterio que el admin (`pedidos_del_cliente`): por los últimos 10
     dígitos del teléfono, que es como quedan también los que el equipo cierra
-    a mano. Un BSUID no tiene dígitos que comparar; ahí se usa el celular que
-    dio el cliente, si lo dio.
+    a mano. Un BSUID no tiene dígitos que comparar: ahí cuentan los pedidos
+    con su BSUID y los creados desde su chat.
     """
-    from apps.orders.models import Order
+    from .tools import _customer_orders
 
-    from .kapso import is_bsuid
-    from .tools import normalize_phone
-
-    source = contact.contact_phone if is_bsuid(contact.phone) else contact.phone
-    digits = normalize_phone(source or "")[-10:]
-    if len(digits) < 10:
-        return []
-    pedidos = Order.objects.filter(customer_phone__endswith=digits).order_by("-created_at")[:limit]
+    # El mismo criterio que usa el agente: el celular que dio un cliente con
+    # número oculto no dice qué pedidos son suyos
+    pedidos = _customer_orders(contact).order_by("-created_at")[:limit]
     return [
         {
             "id": o.id,
