@@ -1479,6 +1479,49 @@ class CelularAjenoNoAbrePedidosTests(TestCase):
         self.ajeno.refresh_from_db()
         self.assertNotEqual(self.ajeno.status, Order.Status.CANCELLED)
 
+    def test_su_ubicacion_no_mueve_el_domicilio_ajeno(self):
+        from decimal import Decimal
+
+        with patch("apps.orders.consumers.broadcast_orders_update"):
+            cambiados = missing.attach_location(self.contact, Decimal("0.95"), Decimal("-77.80"))
+        self.assertNotIn(self.ajeno.order_number, cambiados)
+        self.ajeno.refresh_from_db()
+        self.assertIsNone(self.ajeno.delivery_lat)
+
+    def test_el_aviso_de_estado_va_al_chat_que_hizo_el_pedido(self):
+        """Dos chats con número oculto dieron el mismo celular: el aviso del
+        pedido le llega al que lo pidió, no al primero que aparezca."""
+        from .signals import _destination
+
+        otro = WhatsAppContact.objects.create(
+            phone="CO.9999999999", wa_user_id="CO.9999999999", contact_phone=self.VICTIMA
+        )
+        WhatsAppContact.objects.filter(pk=self.contact.pk).update(contact_phone=self.VICTIMA)
+        self.assertEqual(_destination(self.propio.customer_phone, self.propio), (self.contact, BSUID))
+        suyo = Order.objects.create(
+            source=Order.Source.WHATSAPP, customer_phone=self.VICTIMA, customer_name="Otro"
+        )
+        otro.orders.add(suyo)
+        self.assertEqual(_destination(suyo.customer_phone, suyo), (otro, "CO.9999999999"))
+
+    def test_la_migracion_solo_liga_pedidos_que_aparecen_en_su_chat(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        migracion = importlib.import_module("apps.whatsapp.migrations.0024_pedidos_del_chat")
+        self.contact.orders.clear()
+        WhatsAppContact.objects.filter(pk=self.contact.pk).update(contact_phone=self.VICTIMA)
+        ChatMessage.objects.create(
+            wamid="wamid.confirmacion",
+            phone=BSUID,
+            direction=ChatMessage.Direction.OUTBOUND,
+            body=f"Listo, tu pedido {self.propio.order_number} quedó registrado",
+        )
+        Order.objects.filter(pk=self.ajeno.pk).update(created_at=timezone.now())
+        migracion.vincular_pedidos_anteriores(django_apps, None)
+        self.assertEqual(list(self.contact.orders.all()), [self.propio])
+
     def test_su_propio_domicilio_si_lo_ve_aunque_lleve_el_celular(self):
         self.assertEqual(self.propio.customer_phone, self.VICTIMA, "el equipo ve a quién llamar")
         resultado = self.tools["consultar_pedido"].invoke(

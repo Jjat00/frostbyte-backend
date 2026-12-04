@@ -85,7 +85,7 @@ def _proof_received(order):
     """
     from .models import ChatMessage
 
-    contact, _ = _destination(order.customer_phone)
+    contact, _ = _destination(order.customer_phone, order)
     phone = contact.phone if contact else order.customer_phone
     if not phone:
         return False
@@ -97,15 +97,21 @@ def _proof_received(order):
     ).exists()
 
 
-def _destination(phone):
+def _destination(phone, order=None):
     """Contacto al que notificar y su destino de WhatsApp.
 
     El pedido guarda el número que el staff puede llamar. Si WhatsApp oculta el
     del cliente (contacto por BSUID), ese celular lo dio él y el mensaje debe
-    salir por su identidad de WhatsApp, no por el celular.
+    salir por su identidad de WhatsApp, no por el celular. Manda el chat desde
+    el que se hizo el pedido: dos contactos pueden haber dado el mismo celular
+    y el aviso no puede llegarle al que no lo pidió.
     """
     from .models import WhatsAppContact
 
+    if order is not None and order.pk:
+        contact = order.whatsapp_contacts.order_by("pk").first()
+        if contact is not None:
+            return contact, contact.phone
     contact = WhatsAppContact.objects.filter(phone=phone).first()
     if contact is None and phone:
         contact = WhatsAppContact.objects.filter(contact_phone=phone).first()
@@ -267,7 +273,7 @@ def _notify_status_change(sender, instance, created, **kwargs):
                     actual,
                 )
                 return
-            contact, to = _destination(phone)
+            contact, to = _destination(phone, instance)
             phone_number_id = (contact and contact.last_phone_number_id) or (
                 settings.KAPSO_PHONE_NUMBER_IDS[0] if settings.KAPSO_PHONE_NUMBER_IDS else ""
             )

@@ -9,14 +9,17 @@ def vincular_pedidos_anteriores(apps, schema_editor):
     Antes de este vínculo, un cliente identificado por BSUID reconocía sus
     domicilios por el celular que había dado. Para no quitarle su historial
     ni un pedido en curso el día del despliegue, se ligan a su chat los
-    pedidos que tomó el agente (source=whatsapp) con ese celular y creados
-    después de que el contacto existiera. Los pedidos de ese celular hechos
-    por otras vías (panel, mesa) ya no le quedan visibles.
+    pedidos que tomó el agente (source=whatsapp) con ese celular, creados
+    después de que el contacto existiera Y cuyo número aparece en ese mismo
+    chat (la confirmación del pedido lo lleva). El celular solo no basta: es
+    justo lo que no se puede creer. Los pedidos de ese celular hechos por
+    otras vías (panel, mesa) ya no le quedan visibles.
     """
     import re
 
     WhatsAppContact = apps.get_model("whatsapp", "WhatsAppContact")
     Order = apps.get_model("orders", "Order")
+    ChatMessage = apps.get_model("whatsapp", "ChatMessage")
     bsuid = re.compile(r"^[A-Z]{2}\.[A-Za-z0-9.]+$")  # kapso.BSUID_RE
     for contact in WhatsAppContact.objects.exclude(contact_phone=""):
         if not bsuid.match(contact.phone):
@@ -29,7 +32,15 @@ def vincular_pedidos_anteriores(apps, schema_editor):
             customer_phone__endswith=digits,
             created_at__gte=contact.created_at,
         )
-        contact.orders.add(*pedidos)
+        contact.orders.add(
+            *[
+                pedido
+                for pedido in pedidos
+                if ChatMessage.objects.filter(
+                    phone=contact.phone[:30], body__contains=pedido.order_number
+                ).exists()
+            ]
+        )
 
 
 class Migration(migrations.Migration):

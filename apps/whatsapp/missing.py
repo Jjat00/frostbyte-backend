@@ -61,13 +61,13 @@ def attach_location(contact, lat, lng):
     """
     from apps.orders.models import Order
 
-    phones = {contact.phone}
-    if contact.contact_phone:
-        phones.add(contact.contact_phone)
-    pending = Order.objects.filter(
+    from .tools import _customer_orders
+
+    # Los pedidos "suyos" se deciden igual que para las tools: el celular que
+    # dio no cuenta, o su ubicación movería el domicilio de otra persona
+    pending = _customer_orders(contact).filter(
         source=Order.Source.WHATSAPP,
         order_type=Order.OrderType.DELIVERY,
-        customer_phone__in=phones,
         delivery_lat__isnull=True,
         status__in=[Order.Status.PENDING, Order.Status.PREPARING, Order.Status.READY],
     )
