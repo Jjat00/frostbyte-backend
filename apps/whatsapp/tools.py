@@ -34,6 +34,7 @@ from . import kapso
 from . import missing
 from . import stickers as stickers_media
 from .models import AgentSettings, Sticker, StickerDraft, WhatsAppContact
+from .roles import custodiar, es_dueno, puede_anotar
 
 logger = logging.getLogger(__name__)
 
@@ -1945,21 +1946,26 @@ def build_tools(contact, turn=None):
     # qué se vende a qué precio. Sus pedidos y su plata se siguen gestionando
     # con las mismas tools que para cualquier cliente.
     if config.is_owner(contact.phone):
-        tools += [
-            guardar_sticker,
-            listar_stickers,
-            actualizar_sticker,
-            quitar_sticker,
-            ajustar_tono,
-        ]
         # La carta: estados, precios, nombres, fotos y productos nuevos
         from .catalogo import build_catalog_tools
 
-        tools += build_catalog_tools(contact)
+        # Cada una vuelve a mirar el número al llamarla (ver roles.custodiar)
+        tools += custodiar(
+            [
+                guardar_sticker,
+                listar_stickers,
+                actualizar_sticker,
+                quitar_sticker,
+                ajustar_tono,
+                *build_catalog_tools(contact),
+            ],
+            contact,
+            es_dueno,
+        )
     # Anotar gastos y compras SÍ toca dinero, y por eso es una lista aparte de
     # la del dueño: Jaime decide desde el panel qué números pueden hacerlo.
     if config.can_keep_books(contact.phone):
         from .contabilidad import build_bookkeeping_tools
 
-        tools += build_bookkeeping_tools(contact)
+        tools += custodiar(build_bookkeeping_tools(contact), contact, puede_anotar)
     return tools
