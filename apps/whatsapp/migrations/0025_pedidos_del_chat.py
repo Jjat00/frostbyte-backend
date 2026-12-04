@@ -48,7 +48,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('orders', '0032_storesettings_zona_sin_minimo'),
-        ('whatsapp', '0023_carta_por_whatsapp'),
+        ('whatsapp', '0024_productos_por_whatsapp'),
     ]
 
     operations = [

@@ -1521,7 +1521,7 @@ class CelularAjenoNoAbrePedidosTests(TestCase):
 
         from django.apps import apps as django_apps
 
-        migracion = importlib.import_module("apps.whatsapp.migrations.0024_pedidos_del_chat")
+        migracion = importlib.import_module("apps.whatsapp.migrations.0025_pedidos_del_chat")
         self.contact.orders.clear()
         ahora = timezone.now()
         WhatsAppContact.objects.filter(pk=self.contact.pk).update(
