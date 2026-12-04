@@ -76,20 +76,33 @@ def rol_del_turno(contact):
     return CLIENTE if en_modo_cliente(contact) else EQUIPO
 
 
+class RolDecidido(str):
+    """Un rol que ya pasó por el portero en este turno.
+
+    El permiso se mira UNA vez por turno y de ahí salen el agente, sus
+    tools, su prompt y su hilo. Si cada pieza lo volviera a mirar, quitar un
+    número de la lista justo entre dos de ellas dejaría al agente de clientes
+    leyendo el hilo del equipo. Lo que sí se mira en cada llamada es la tool
+    del equipo (custodiar), que es la que toca algo.
+    """
+
+
 def rol_efectivo(contact, rol=None):
-    """El rol con el que de verdad se arma el turno.
+    """El rol con el que de verdad se arma el turno, como RolDecidido.
 
     Sin `rol`, el del portero. Con uno pedido por quien llama (domicilios
-    fuerza CLIENTE, discard_turn repite el del turno), se respeta salvo que
-    sea EQUIPO para un número que no es del equipo: eso nunca se concede,
-    venga de donde venga.
+    fuerza CLIENTE), se respeta salvo que sea EQUIPO para un número que no es
+    del equipo: eso nunca se concede, venga de donde venga. Un RolDecidido se
+    devuelve tal cual: ya se decidió en este turno.
     """
+    if isinstance(rol, RolDecidido):
+        return rol
     if rol is None:
-        return rol_del_turno(contact)
+        return RolDecidido(rol_del_turno(contact))
     if rol == EQUIPO and not es_del_equipo(contact):
         logger.warning("Se pidió el rol del equipo para %s, que no lo es", contact.phone)
-        return CLIENTE
-    return rol
+        return RolDecidido(CLIENTE)
+    return RolDecidido(rol)
 
 
 def pasar_a_cliente(contact):

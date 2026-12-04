@@ -531,3 +531,55 @@ class ElHiloSaleDelRolDeVerdadTests(RolesBase):
         with patch("apps.whatsapp.agent._build_agent", return_value=self._agente_falso(hilos)):
             record_messages(viejo, [("team", "ya le escribí")])
         self.assertEqual(hilos, [f"wa:{JAIME}"])
+
+
+class ElRolSeDecideUnaVezTests(RolesBase):
+    def test_quitar_el_permiso_a_mitad_no_mezcla_agente_e_hilo(self):
+        """Agente, tools, prompt e hilo salen del mismo rol decidido: si el
+        permiso cae entre una pieza y otra, nada vuelve a preguntar."""
+        from .roles import RolDecidido
+
+        rol = rol_efectivo(self.jaime)
+        self.assertIsInstance(rol, RolDecidido)
+        config = AgentSettings.load()
+        config.owner_phones = ""
+        config.bookkeeping_phones = ""
+        config.save()
+        self.assertEqual(rol_efectivo(self.jaime, rol), EQUIPO)
+        self.assertNotIn("REGLAS DE ORO", build_system_prompt(self.jaime, rol=rol))
+        # Las tools del equipo igual se niegan en la llamada (custodiar)
+        tools = {t.name: t for t in build_tools(self.jaime, TurnContext(), rol)}
+        self.assertNotIn("crear_pedido", tools)
+        self.assertEqual(tools["pedir_como_cliente"].invoke({}), NEGADO)
+
+    def test_un_texto_que_dice_equipo_si_se_revisa(self):
+        self.assertEqual(rol_efectivo(self.cliente, "equipo"), CLIENTE_ROL)
+
+
+class ElPasoLlevaLoQueSeHabloTests(RolesBase):
+    def test_el_segundo_agente_recibe_lo_ultimo_del_otro_chat(self):
+        from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+        previo = (
+            HumanMessage(content="¿qué limonadas hay?", id="h1"),
+            AIMessage(content="", tool_calls=[{"name": "buscar_producto", "args": {}, "id": "t"}], id="a0"),
+            ToolMessage(content="Limonada de coco...", tool_call_id="t", id="t1"),
+            AIMessage(content="Hay de coco a $9.000 y de mango a $8.000", id="a1"),
+        )
+        textos = []
+
+        def falso(contact, texto, rol, turn_ctx):
+            textos.append(texto)
+            if rol == EQUIPO:
+                turn_ctx.nuevo_rol = CLIENTE_ROL
+            return AgentTurn(replies=("ok",), message_ids=(), mutated=False, rol=rol, previous=previo)
+
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            run_turn(self.jaime, "mándame dos de la de coco", "pn1", "wamid.1")
+        segundo = textos[1]
+        self.assertIn("- Quien escribe: ¿qué limonadas hay?", segundo)
+        self.assertIn("- Tú: Hay de coco a $9.000", segundo)
+        self.assertNotIn("Limonada de coco...", segundo, "lo de las tools no viaja")
+        self.assertTrue(segundo.endswith("mándame dos de la de coco"))

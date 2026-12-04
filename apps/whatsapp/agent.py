@@ -1169,6 +1169,14 @@ def run_turn(
         sticker_urge=urge,
         puede_cambiar_de_rol=False,
     )
+    contexto = _lo_que_se_hablo(turno.previous)
+    if contexto:
+        # Cada agente tiene su hilo: sin esto, "mándame dos de esos" llega a
+        # Clientes sin saber de qué se estaba hablando con Equipo
+        user_text = (
+            "[Nota interna: lo último que se habló en el otro chat, por si lo "
+            f"que pide se refiere a eso:\n{contexto}]\n{user_text}"
+        )
     if turn_ctx.enviados:
         # Lo que el primero ya puso en el chat (una foto mandada en paralelo
         # con el cambio): el segundo no lo sabe por su hilo y lo repetiría
@@ -1178,6 +1186,40 @@ def run_turn(
         )
     # El primero ya cambió el modo del contacto: no se puede descartar
     return _un_turno(contact, user_text, nuevo, otro_ctx)._replace(mutated=True)
+
+
+# Cuántos mensajes del otro chat viajan con el paso y hasta qué largo
+CONTEXTO_DEL_PASO = 6
+LARGO_CONTEXTO = 300
+
+
+def _lo_que_se_hablo(previous):
+    """Los últimos mensajes de texto de un hilo, como líneas para una nota.
+
+    Solo lo que se dijeron (sin tools, sin notas de sesión ni resúmenes), que
+    es lo que hace falta para resolver un "ese" o un "el grande".
+    """
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    lineas = []
+    for message in previous or ():
+        if not isinstance(message, (HumanMessage, AIMessage)):
+            continue
+        if isinstance(message, AIMessage) and message.tool_calls and not message.content:
+            continue
+        texto = message.content
+        if isinstance(texto, list):
+            texto = " ".join(b.get("text", "") for b in texto if isinstance(b, dict))
+        texto = " ".join(str(texto or "").split())
+        if (
+            not texto
+            or SILENCE_MARK in texto
+            or texto.startswith(("[Pasó ", "[Nota interna", RESUMEN_ENCABEZADO))
+        ):
+            continue
+        quien = "Quien escribe" if isinstance(message, HumanMessage) else "Tú"
+        lineas.append(f"- {quien}: {texto[:LARGO_CONTEXTO]}")
+    return "\n".join(lineas[-CONTEXTO_DEL_PASO:])
 
 
 def _un_turno(contact, user_text, rol, turn_ctx):
