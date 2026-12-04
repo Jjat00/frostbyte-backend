@@ -363,7 +363,9 @@ def _resolve_media(msg, phone_number_id, contact=None):
     if not media:
         return msg["text"]
 
-    is_owner = contact is not None and AgentSettings.load().is_owner(contact.phone)
+    config = AgentSettings.load()
+    is_owner = contact is not None and config.is_owner(contact.phone)
+    keeps_books = contact is not None and config.can_keep_books(contact.phone)
     # Callarse es la respuesta correcta ante el gesto de un cliente que no se
     # pudo leer, pero no ante el del dueño: él está configurando al agente y
     # espera que le conteste.
@@ -386,9 +388,12 @@ def _resolve_media(msg, phone_number_id, contact=None):
             if transcript:
                 return f'[Nota de voz del cliente, transcrita]: "{transcript}"'
         elif media["kind"] == "image":
-            description = wa_media.describe_image(media["media_id"], phone_number_id)
+            description = wa_media.describe_image(
+                media["media_id"], phone_number_id, bookkeeping=keeps_books
+            )
             if description:
-                text = f"[El cliente envió una imagen. Contenido: {description}]"
+                quien = "Te mandó" if keeps_books else "El cliente envió"
+                text = f"[{quien} una imagen. Contenido: {description}]"
                 if media.get("caption"):
                     text += f'\nJunto a la imagen escribió: "{media["caption"]}"'
                 return text

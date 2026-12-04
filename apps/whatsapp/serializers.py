@@ -96,6 +96,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
         fields = (
             "agent_name",
             "owner_phones",
+            "bookkeeping_phones",
             "tone_preset",
             "tone_presets",
             "tone",
@@ -145,6 +146,10 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
                 )
             palabras.append(palabra)
         return ", ".join(palabras)
+
+    def validate_bookkeeping_phones(self, value):
+        """Misma normalización que los del dueño: `can_keep_books` compara dígitos."""
+        return self.validate_owner_phones(value)
 
     def validate_owner_phones(self, value):
         """Deja la lista en dígitos separados por coma.

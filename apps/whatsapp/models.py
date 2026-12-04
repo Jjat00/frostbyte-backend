@@ -560,6 +560,18 @@ class AgentSettings(models.Model):
             "y su tono por chat. Sigue tomándole pedidos de verdad."
         ),
     )
+    bookkeeping_phones = models.CharField(
+        max_length=200,
+        default="573164277879",
+        blank=True,
+        verbose_name="Números que anotan gastos y compras",
+        help_text=(
+            "Separados por coma, con indicativo (573001234567). Desde estos números el "
+            "agente anota gastos y compras de inventario que le cuentan por texto, foto o "
+            "nota de voz. Es una lista aparte de la del dueño: alguien del equipo puede "
+            "anotar gastos sin poder cambiar cómo habla el agente."
+        ),
+    )
     tone_preset = models.CharField(
         max_length=30,
         default=DEFAULT_TONE,
@@ -649,11 +661,21 @@ class AgentSettings(models.Model):
 
     def owner_numbers(self):
         """Los números del dueño, ya en dígitos."""
-        return {
-            re.sub(r"\D", "", part)
-            for part in (self.owner_phones or "").split(",")
-            if re.sub(r"\D", "", part)
-        }
+        return _numbers(self.owner_phones)
+
+    def bookkeeping_numbers(self):
+        """Los números que pueden anotar gastos y compras, ya en dígitos."""
+        return _numbers(self.bookkeeping_phones)
+
+    def can_keep_books(self, phone):
+        """True si desde este número se pueden anotar gastos y compras.
+
+        Mismo criterio que `is_owner` (últimos 10 dígitos, un BSUID nunca),
+        pero con su propia lista: anotar plata no es lo mismo que configurar
+        al agente, y Jaime quiere poder darle lo primero a alguien del equipo
+        sin darle lo segundo.
+        """
+        return _same_number(phone, self.bookkeeping_numbers())
 
     def is_owner(self, phone):
         """True si quien escribe es el dueño.
@@ -663,12 +685,26 @@ class AgentSettings(models.Model):
         identificado por su celular. Un BSUID nunca es dueño —no tiene dígitos
         que comparar—, así que quien oculta su número no hereda el permiso.
         """
-        from . import kapso
+        return _same_number(phone, self.owner_numbers())
 
-        digits = re.sub(r"\D", "", str(phone or ""))
-        if not digits or len(digits) < 10 or kapso.is_bsuid(phone):
-            return False
-        return any(number[-10:] == digits[-10:] for number in self.owner_numbers())
+
+def _numbers(value):
+    """'+57 316 427 7879, 573001112233' -> {'573164277879', '573001112233'}."""
+    return {
+        re.sub(r"\D", "", part)
+        for part in (value or "").split(",")
+        if re.sub(r"\D", "", part)
+    }
+
+
+def _same_number(phone, numbers):
+    """True si `phone` es uno de `numbers` comparando los últimos 10 dígitos."""
+    from . import kapso
+
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if not digits or len(digits) < 10 or kapso.is_bsuid(phone):
+        return False
+    return any(number[-10:] == digits[-10:] for number in numbers)
 
 
 class Sticker(models.Model):
@@ -814,3 +850,54 @@ class OwnerReport(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} desde {self.period_start}"
+
+
+class BookkeepingEntry(models.Model):
+    """Un gasto o una compra de inventario que alguien anotó por WhatsApp.
+
+    El gasto y la compra viven en sus apps (`expenses`, `inventory`) y salen en
+    /gastos y /inventario como cualquier otro. Esto es la bitácora del chat:
+    quién lo anotó, desde qué número y con qué palabras, para poder anular lo
+    último que se anotó ("no, ese era de ayer") sin que el modelo tenga que
+    adivinar números de gasto, y para saber después de dónde salió una cifra.
+    """
+
+    class Kind(models.TextChoices):
+        EXPENSE = "expense", "Gasto"
+        PURCHASE = "purchase", "Compra de inventario"
+
+    contact = models.ForeignKey(
+        WhatsAppContact,
+        on_delete=models.CASCADE,
+        related_name="bookkeeping_entries",
+        verbose_name="Contacto",
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, verbose_name="Tipo")
+    expense = models.ForeignKey(
+        "expenses.OperationalExpense",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="whatsapp_entries",
+        verbose_name="Gasto",
+    )
+    purchase_order = models.ForeignKey(
+        "inventory.PurchaseOrder",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="whatsapp_entries",
+        verbose_name="Compra",
+    )
+    summary = models.CharField(max_length=500, verbose_name="Resumen")
+    total = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Total")
+    cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name="Anulado")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Gasto o compra anotado por WhatsApp"
+        verbose_name_plural = "Gastos y compras anotados por WhatsApp"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()}: {self.summary}"

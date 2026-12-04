@@ -50,6 +50,25 @@ extraídos con exactitud. No inventes datos que no se lean.
 
 Responde SOLO con la descripción, sin preámbulos. Máximo 80 palabras."""
 
+# Para los números que anotan gastos (AgentSettings.bookkeeping_phones). Una
+# factura de surtido trae quince renglones: con las 80 palabras del prompt de
+# clientes se perdían justo los precios, que es lo único que importa.
+BOOKKEEPING_IMAGE_PROMPT = """Alguien del equipo de Frostbyte (un negocio de granizados, \
+cocteles y comida rápida en Colombia) mandó esta imagen por WhatsApp. Puede ser para anotar \
+un gasto o una compra. Transcribe con exactitud; no inventes nada que no se lea.
+
+- Si es una factura, un recibo, un tiquete de compra, una cuenta de cobro o una lista de \
+compras con precios, empieza con "FACTURA O RECIBO:" tal cual y sigue con: el proveedor o \
+almacén, la fecha, cada producto en su propia línea con cantidad, descripción y precio \
+(di si el precio es por unidad o el total de esa línea, como aparezca), y el TOTAL a pagar. \
+Escribe los montos en pesos sin decimales (12.500). Si algo no se lee, di "ilegible".
+- Si es un comprobante de pago o transferencia (Nequi, Daviplata, Bancolombia, etc.), \
+empieza con "COMPROBANTE DE PAGO:" tal cual y sigue con el monto, la fecha y hora, quién \
+paga, a quién y la referencia.
+- Si es otra cosa (comida, una captura, un dibujo), descríbela en una o dos frases.
+
+Responde SOLO con eso, sin preámbulos."""
+
 STICKER_PROMPT = """Un cliente mandó este sticker por WhatsApp a un negocio de comida en \
 Colombia. Un sticker es un gesto: lo que importa no es el dibujo sino qué está diciendo con él.
 
@@ -123,9 +142,15 @@ def _look(content, mime, prompt, max_output_tokens):
     return (result.choices[0].message.content or "").strip()
 
 
-def describe_image(media_id, phone_number_id):
-    """Describe una imagen (con ojo de comprobante de pago) y devuelve el texto."""
+def describe_image(media_id, phone_number_id, bookkeeping=False):
+    """Describe una imagen (con ojo de comprobante de pago) y devuelve el texto.
+
+    Con `bookkeeping` la lee como quien va a anotar un gasto: renglón por
+    renglón y con todos los precios, en vez del resumen corto de un cliente.
+    """
     content, mime = download_media(media_id, phone_number_id)
+    if bookkeeping:
+        return _look(content, mime, BOOKKEEPING_IMAGE_PROMPT, max_output_tokens=900)
     return _look(content, mime, IMAGE_PROMPT, max_output_tokens=200)
 
 

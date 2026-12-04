@@ -45,6 +45,11 @@ MUTATING_TOOLS = {
     "actualizar_sticker",
     "quitar_sticker",
     "ajustar_tono",
+    # Gastos y compras anotados por chat (contabilidad.MUTATING): rehacer el
+    # turno los anotaría dos veces
+    "anotar_gasto",
+    "anotar_compra",
+    "anular_anotado",
 }
 
 SYSTEM_PROMPT = """Eres {agent_name}, el que atiende por WhatsApp en Frostbyte, un local de \
@@ -560,6 +565,11 @@ def build_system_prompt(contact=None, turn=None):
     if contact is not None and config.is_owner(contact.phone):
         prompt += OWNER_PROMPT
         draft = StickerDraft.objects.filter(contact=contact).first()
+
+    if contact is not None and config.can_keep_books(contact.phone):
+        from .contabilidad import build_prompt as bookkeeping_prompt
+
+        prompt += bookkeeping_prompt()
 
     if contact is not None and kapso.is_bsuid(contact.phone):
         prompt += "\n\n" + NO_PHONE_PROMPT

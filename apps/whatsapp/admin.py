@@ -8,6 +8,7 @@ from django.utils.html import format_html, format_html_join
 from .models import (
     AgentSettings,
     AgentTone,
+    BookkeepingEntry,
     ChatMessage,
     SentMessage,
     Sticker,
@@ -190,7 +191,7 @@ class AgentSettingsAdmin(admin.ModelAdmin):
         (
             "El dueño",
             {
-                "fields": ("owner_phones",),
+                "fields": ("owner_phones", "bookkeeping_phones"),
                 "description": (
                     "Desde estos números el agente reconoce al dueño: lo trata en confianza "
                     "y le deja gestionar sus stickers y su tono por chat (mandándole una "
@@ -352,3 +353,16 @@ class StickerAdmin(PlainSearchAdminMixin, admin.ModelAdmin):
     @admin.display(description="Peso")
     def peso(self, obj):
         return f"{obj.byte_size / 1024:.0f} KB" if obj.byte_size else "—"
+
+
+@admin.register(BookkeepingEntry)
+class BookkeepingEntryAdmin(admin.ModelAdmin):
+    """Lo que se anotó por chat. Solo lectura: se corrige en /gastos o /inventario."""
+
+    list_display = ("created_at", "kind", "summary", "total", "contact", "cancelled_at")
+    list_filter = ("kind",)
+    search_fields = ("summary", "contact__phone", "contact__customer_name", "contact__profile_name")
+    readonly_fields = [f.name for f in BookkeepingEntry._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
