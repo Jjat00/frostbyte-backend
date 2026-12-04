@@ -397,10 +397,6 @@ suena a ti, dilo otra vez con tus palabras. Eres:
 VOICE_SAMPLE_PROMPT = """
 Así suena un saludo tuyo: «{sample}»"""
 
-NOW_PROMPT = """
-
-FECHA Y HORA ACTUAL: {now}"""
-
 TONE_PROMPT = """
 
 AJUSTES DE ESTILO QUE PIDIÓ EL NEGOCIO (mandan sobre todo lo de arriba, incluida tu \
@@ -487,7 +483,8 @@ def build_system_prompt(contact=None, turn=None, rol=None):
     del cliente y de último la hora. El proveedor cachea por prefijo común,
     así que un dato volátil arriba —la hora estaba en la tercera línea— tira
     el descuento de TODO lo que viene detrás, prompt e historial incluidos.
-    Cualquier cosa que se añada aquí va antes de NOW_PROMPT.
+    Aquí va solo lo que no cambia de un turno a otro: lo volátil va en
+    nota_del_turno.
     """
     config = AgentSettings.load()
     if contact is None:
@@ -562,10 +559,6 @@ def _shared_prompt(contact, turn, rol, config):
             words=", ".join(f"«{word}»" for word in sorted(vetadas))
         )
 
-    draft = None
-    if rol == EQUIPO and config.is_owner(contact.phone):
-        draft = StickerDraft.objects.filter(contact=contact).first()
-
     if rol == CLIENTE and contact is not None:
         if kapso.is_bsuid(contact.phone):
             prompt += "\n\n" + NO_PHONE_PROMPT
@@ -573,28 +566,59 @@ def _shared_prompt(contact, turn, rol, config):
                 prompt += KNOWN_PHONE_PROMPT.format(celular=contact.contact_phone)
         if turn is not None and turn.puede_cambiar_de_rol and es_del_equipo(contact):
             prompt += equipo.MODO_CLIENTE_PROMPT
+    # Lo que cambia de un turno a otro (la hora, el pulso de los stickers, el
+    # archivo que el dueño acaba de mandar) NO va aquí: ver nota_del_turno.
+    return prompt
 
-    # Lo que cambia entre un turno y el siguiente va de último, sin nada
-    # detrás: el pulso de los stickers, el archivo que el dueño acaba de
-    # mandar y, sobre todo, la hora.
-    if bank and turn is not None and turn.sticker_urge is not None:
-        prompt += STICKER_URGE_PROMPT.format(note=turn.sticker_urge.note)
-    if draft is not None:
-        prompt += OWNER_MEDIA_PROMPT.format(
-            kind_label={
-                StickerDraft.Kind.IMAGE: "una imagen",
-                StickerDraft.Kind.STICKER: "un sticker",
-                StickerDraft.Kind.VIDEO: "un video",
-            }.get(draft.kind, "un archivo"),
-            o_foto=(
-                " o poner de foto de un producto con cambiar_foto_producto"
-                if draft.kind == StickerDraft.Kind.IMAGE
-                else ""
-            ),
-        )
-    return prompt + NOW_PROMPT.format(
-        now=timezone.localtime().strftime("%A %d/%m/%Y %H:%M")
-    )
+
+# Encabezado de la nota que va en el hilo antes del mensaje de cada turno
+NOTA_DEL_TURNO = "[Nota del sistema para este mensaje, no la escribió quien chatea]"
+
+
+def nota_del_turno(contact=None, turn=None, rol=None, config=None):
+    """Lo que cambia de un turno a otro, como texto para el hilo.
+
+    Va en un mensaje antes del de quien escribe y no en el system prompt por
+    el caché de Anthropic: el prefijo que se cachea es tools, luego system,
+    luego el hilo. Con la hora dentro del system, cada turno cambiaba el
+    system y con él todo lo que viene detrás: el hilo entero se volvía a
+    cobrar a precio completo (más el recargo de escribirlo en caché) en la
+    primera llamada de cada turno. En el hilo la nota queda fija una vez
+    escrita, y el turno siguiente lee del caché todo lo anterior.
+    """
+    config = config or AgentSettings.load()
+    if contact is not None:
+        rol = rol_efectivo(contact, rol)
+    partes = [
+        "FECHA Y HORA ACTUAL: "
+        + timezone.localtime().strftime("%A %d/%m/%Y %H:%M")
+    ]
+    can_send = turn is not None and turn.can_send
+    if (
+        can_send
+        and config.stickers_enabled
+        and turn.sticker_urge is not None
+        and Sticker.catalog()
+    ):
+        partes.append(STICKER_URGE_PROMPT.format(note=turn.sticker_urge.note).strip())
+    if contact is not None and rol == EQUIPO and config.is_owner(contact.phone):
+        draft = StickerDraft.objects.filter(contact=contact).first()
+        if draft is not None:
+            partes.append(
+                OWNER_MEDIA_PROMPT.format(
+                    kind_label={
+                        StickerDraft.Kind.IMAGE: "una imagen",
+                        StickerDraft.Kind.STICKER: "un sticker",
+                        StickerDraft.Kind.VIDEO: "un video",
+                    }.get(draft.kind, "un archivo"),
+                    o_foto=(
+                        " o poner de foto de un producto con cambiar_foto_producto"
+                        if draft.kind == StickerDraft.Kind.IMAGE
+                        else ""
+                    ),
+                ).strip()
+            )
+    return NOTA_DEL_TURNO + "\n" + "\n\n".join(partes)
 
 
 from functools import partial
@@ -1236,7 +1260,9 @@ def _lo_que_se_hablo(previous):
         if (
             not texto
             or SILENCE_MARK in texto
-            or texto.startswith(("[Pasó ", "[Nota interna", RESUMEN_ENCABEZADO))
+            or texto.startswith(
+                ("[Pasó ", "[Nota interna", NOTA_DEL_TURNO, RESUMEN_ENCABEZADO)
+            )
         ):
             continue
         quien = "Quien escribe" if isinstance(message, HumanMessage) else "Tú"
@@ -1300,8 +1326,16 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     nota_corte = (
         HumanMessage(content=corte, id=f"corte-{uuid.uuid4().hex}") if corte else None
     )
+    # Lo volátil del turno entra al hilo y no al system (ver nota_del_turno).
+    # Va antes del mensaje para que el último del cliente siga siendo el
+    # suyo (ultimo_del_cliente).
+    nota = HumanMessage(
+        content=nota_del_turno(contact, turn_ctx, rol),
+        id=f"nota-{uuid.uuid4().hex}",
+    )
     entrada = ([nota_corte] if nota_corte else []) + [
-        {"role": "user", "content": user_text}
+        nota,
+        {"role": "user", "content": user_text},
     ]
     result = agent.invoke(
         {"messages": entrada},

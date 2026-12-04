@@ -30,7 +30,13 @@ from . import mood
 from . import worker
 from . import banned
 from . import agent as agent_mod
-from .agent import AgentTurn, _for_whatsapp, _split_messages, build_system_prompt
+from .agent import (
+    AgentTurn,
+    _for_whatsapp,
+    _split_messages,
+    build_system_prompt,
+    nota_del_turno,
+)
 from .mood import StickerUrge
 from . import stickers as wa_stickers
 from .stickers import StickerError, has_transparency, normalize
@@ -378,15 +384,22 @@ class PromptTests(TestCase):
         self.assertIn("3009998877", prompt)
         self.assertNotIn("{", prompt, "quedó un placeholder sin reemplazar")
 
-    def test_la_hora_va_de_ultima_para_no_tirar_el_cache_del_prefijo(self):
-        """El proveedor cachea por prefijo: un dato del minuto arriba lo anula todo."""
-        prompt = build_system_prompt()
-        self.assertIn("FECHA Y HORA ACTUAL", prompt.split("REGLAS DE ORO")[1])
-        self.assertLess(
-            len(prompt) - prompt.index("FECHA Y HORA ACTUAL"),
-            60,
-            "detrás de la hora no puede quedar nada del prompt",
-        )
+    def test_el_system_no_cambia_de_un_minuto_a_otro(self):
+        """El caché es por prefijo (tools, system, hilo): un system que cambia
+        cada minuto hace que cada turno vuelva a pagar el hilo entero. La hora
+        va en la nota del turno, que queda fija dentro del hilo."""
+        antes = datetime.datetime(2026, 12, 4, 12, 0, tzinfo=datetime.timezone.utc)
+        despues = antes + datetime.timedelta(minutes=7)
+        with patch("django.utils.timezone.now", return_value=antes):
+            uno = build_system_prompt()
+            nota_uno = nota_del_turno()
+        with patch("django.utils.timezone.now", return_value=despues):
+            dos = build_system_prompt()
+            nota_dos = nota_del_turno()
+        self.assertEqual(uno, dos)
+        self.assertNotIn("FECHA Y HORA", uno)
+        self.assertIn("FECHA Y HORA ACTUAL", nota_uno)
+        self.assertNotEqual(nota_uno, nota_dos)
 
     def test_el_tono_elegido_reemplaza_la_personalidad_por_defecto(self):
         """Elegir "serio" no puede dejar dentro al de la chispa: se contradirían."""
@@ -2265,9 +2278,10 @@ class PersonalidadYStickersTests(TestCase):
         turn = TurnContext(
             phone_number_id=PHONE_NUMBER_ID, message_id="wamid.1", sticker_urge=urge
         )
-        prompt = build_system_prompt(self.contact, turn)
-        self.assertIn("STICKERS EN ESTE TURNO", prompt)
-        self.assertIn("«granizado feliz»", prompt, "sin esto repetiría el mismo")
+        self.assertNotIn("STICKERS EN ESTE TURNO", build_system_prompt(self.contact, turn))
+        nota = nota_del_turno(self.contact, turn)
+        self.assertIn("STICKERS EN ESTE TURNO", nota)
+        self.assertIn("«granizado feliz»", nota, "sin esto repetiría el mismo")
 
     def test_sin_banco_no_hay_nota_de_stickers_en_el_prompt(self):
         """Nada que mandar, nada que contarle: es prompt que se paga en cada turno."""
@@ -2276,7 +2290,7 @@ class PersonalidadYStickersTests(TestCase):
             message_id="wamid.1",
             sticker_urge=mood.sticker_urge(self.contact, roll=0.0),
         )
-        self.assertNotIn("STICKERS EN ESTE TURNO", build_system_prompt(self.contact, turn))
+        self.assertNotIn("STICKERS EN ESTE TURNO", nota_del_turno(self.contact, turn))
 
     def test_los_botones_rechazan_opciones_que_whatsapp_no_acepta(self):
         turn = TurnContext(phone_number_id=PHONE_NUMBER_ID)
@@ -2837,11 +2851,13 @@ class ModoDuenoTests(TestCase):
         self.assertEqual(Sticker.objects.count(), 0)
 
     def test_el_prompt_avisa_del_archivo_pendiente(self):
-        self.assertNotIn("ARCHIVO PENDIENTE", build_system_prompt(self.owner, self.turn))
+        self.assertNotIn("ARCHIVO PENDIENTE", nota_del_turno(self.owner, self.turn))
         StickerDraft.keep(self.owner, StickerDraft.Kind.VIDEO, b"x", "video/mp4")
-        prompt = build_system_prompt(self.owner, self.turn)
-        self.assertIn("ARCHIVO PENDIENTE", prompt)
-        self.assertIn("un video", prompt)
+        nota = nota_del_turno(self.owner, self.turn)
+        self.assertIn("ARCHIVO PENDIENTE", nota)
+        self.assertIn("un video", nota)
+        # El archivo es de un turno: el system no cambia por él
+        self.assertNotIn("ARCHIVO PENDIENTE", build_system_prompt(self.owner, self.turn))
 
     # --- gestionar el banco ---
 
@@ -3546,7 +3562,7 @@ class PalabrasVetadasTests(TestCase):
         config.save()
         prompt = build_system_prompt()
         self.assertLess(prompt.index("AJUSTES DE ESTILO"), prompt.index("PALABRAS PROHIBIDAS"))
-        self.assertLess(prompt.index("PALABRAS PROHIBIDAS"), prompt.index("FECHA Y HORA"))
+        self.assertGreater(prompt.index("PALABRAS PROHIBIDAS"), prompt.index("TU VOZ"))
 
     def test_una_frase_entera_no_se_guarda_como_palabra(self):
         """Quitarle una frase a un mensaje lo deja cojo; se avisa en vez de guardarla."""
@@ -6592,3 +6608,71 @@ class ArchivoDeLoQueMandaFrostyTests(TestCase):
         ChatMessage.remember("wamid.a", PHONE, ChatMessage.Direction.OUTBOUND, "¿Lo cancelas?")
         ChatMessage.remember("wamid.b", PHONE, ChatMessage.Direction.OUTBOUND, "[Sticker]")
         self.assertEqual(lo_ultimo_nuestro(contact), "¿Lo cancelas?")
+
+
+class NotaDelTurnoEnElHiloTests(TestCase):
+    """La parte volátil del turno entra al hilo, que solo crece.
+
+    Así el turno siguiente encuentra en el caché todo lo anterior: tools,
+    system e hilo. Con modelos falsos y un checkpointer en memoria.
+    """
+
+    def setUp(self):
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        self.contact = WhatsAppContact.objects.create(phone="573001112233")
+        self.saver = InMemorySaver()
+
+    def _agente(self, respuesta):
+        from langchain.agents import create_agent
+        from langchain_core.language_models.fake_chat_models import (
+            FakeMessagesListChatModel,
+        )
+        from langchain_core.messages import AIMessage
+
+        return create_agent(
+            model=FakeMessagesListChatModel(responses=[AIMessage(content=respuesta)]),
+            tools=[],
+            system_prompt="eres frosty",
+            checkpointer=self.saver,
+        )
+
+    def _turno(self, texto, respuesta):
+        turn = TurnContext(phone_number_id=PHONE_NUMBER_ID)
+        with patch.object(
+            agent_mod, "_build_agent", side_effect=lambda *a, **k: self._agente(respuesta)
+        ):
+            return agent_mod._un_turno(self.contact, texto, None, turn)
+
+    def test_la_nota_va_antes_del_mensaje_y_el_hilo_no_se_reescribe(self):
+        from langchain_core.messages import HumanMessage
+
+        primero = self._turno("hola", "¡Hola! ¿Qué te provoca?")
+        segundo = self._turno("un granizado", "De una, ¿de qué sabor?")
+
+        hilo = list(segundo.after)
+        # El turno anterior sigue intacto al principio del hilo
+        self.assertEqual(hilo[: len(primero.after)], list(primero.after))
+
+        mensajes = [m for m in segundo.previous] + [
+            m for m in segundo.added if m.id not in {p.id for p in segundo.previous}
+        ]
+        humanos = [m for m in mensajes if isinstance(m, HumanMessage)]
+        self.assertTrue(humanos[-2].content.startswith(agent_mod.NOTA_DEL_TURNO))
+        self.assertIn("FECHA Y HORA ACTUAL", humanos[-2].content)
+        self.assertEqual(humanos[-1].content, "un granizado")
+
+    def test_el_vigia_sigue_viendo_el_mensaje_del_cliente(self):
+        self._turno("quiero una salchipapa", "Listo")
+        with patch.object(
+            agent_mod, "_build_agent", side_effect=lambda *a, **k: self._agente("x")
+        ):
+            self.assertEqual(
+                agent_mod.ultimo_del_cliente(self.contact), "quiero una salchipapa"
+            )
+
+    def test_la_nota_no_viaja_como_charla_en_el_paso_entre_agentes(self):
+        turno = self._turno("hola", "¡Hola!")
+        charla = agent_mod._lo_que_se_hablo(turno.added)
+        self.assertNotIn("FECHA Y HORA", charla)
+        self.assertIn("hola", charla)
