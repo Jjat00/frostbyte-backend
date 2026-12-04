@@ -190,6 +190,19 @@ def _etiqueta(objeto):
     return objeto.name
 
 
+def _nombre_ocupado(objeto, nombre):
+    """Otro producto o categoría del mismo negocio, u otro tamaño del mismo
+    producto, que ya se llama así (sin mirar tildes ni mayúsculas)."""
+    if isinstance(objeto, ProductVariant):
+        hermanos = ProductVariant.objects.filter(product_id=objeto.product_id)
+    else:
+        hermanos = type(objeto).objects.filter(business_id=objeto.business_id)
+    buscado = normalize_text(nombre)
+    return next(
+        (h for h in hermanos.exclude(pk=objeto.pk) if normalize_text(h.name) == buscado), None
+    )
+
+
 def _registrar(contact, kind, objeto, antes, despues, **destino):
     """Deja el cambio en la bitácora. Va dentro de la misma transacción."""
     campo = CAMPOS[kind][1] if kind in CAMPOS else None
@@ -459,13 +472,7 @@ def build_catalog_tools(contact):
             anterior = _etiqueta(objeto)
             if objeto.name == nuevo:
                 return f"Ya se llamaba {nuevo}. No cambié nada."
-            if modelo is ProductVariant:
-                hermanos = objeto.product.variants.exclude(pk=objeto.pk)
-            else:
-                hermanos = modelo.objects.filter(business_id=objeto.business_id).exclude(pk=objeto.pk)
-            repetido = next(
-                (h for h in hermanos if normalize_text(h.name) == normalize_text(nuevo)), None
-            )
+            repetido = _nombre_ocupado(objeto, nuevo)
             if repetido is not None:
                 return (
                     f"Ya hay otro con ese nombre ({repetido.name}, id {repetido.pk}). "
@@ -720,6 +727,13 @@ def build_catalog_tools(contact):
                         f"{_nombre_de(registro)} cambió otra vez después de eso, así que no lo "
                         "toqué. Dile cómo está ahora y pregúntale qué quiere."
                     )
+                if campo == "name":
+                    repetido = _nombre_ocupado(objeto, registro.before)
+                    if repetido is not None:
+                        return (
+                            f"No puedo devolverle el nombre {registro.before}: ahora lo tiene "
+                            f"otro (id {repetido.pk}). Pregúntale qué quiere hacer."
+                        )
                 setattr(objeto, campo, _valor(campo, registro.before))
                 objeto.save(update_fields=[campo, "updated_at"])
             registro.reverted_at = timezone.now()

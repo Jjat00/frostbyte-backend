@@ -377,6 +377,15 @@ class NombreTests(CatalogoBase):
         self.assertEqual(self.mango.name, "Mango Biche")
         self.assertIn("volvió a llamarse Mango Biche", salida)
 
+    def test_deshacer_no_repite_un_nombre_que_ya_tomaron(self):
+        self._call("renombrar", tipo="producto", id=self.mango.pk, nombre="Mango Nuevo")
+        primero = CatalogChange.objects.get()
+        self._call("renombrar", tipo="producto", id=self.maracuya.pk, nombre="Mango Biche")
+        salida = self._call("deshacer_cambio_carta", cambio=primero.pk)
+        self.assertIn("ahora lo tiene otro", salida)
+        self.mango.refresh_from_db()
+        self.assertEqual(self.mango.name, "Mango Nuevo")
+
     def test_descripcion(self):
         self._call("cambiar_descripcion", producto_id=self.mango.pk, descripcion="Mango verde con sal y limón")
         self.mango.refresh_from_db()
