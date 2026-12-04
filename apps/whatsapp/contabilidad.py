@@ -46,8 +46,9 @@ logger = logging.getLogger(__name__)
 MUTATING = {"anotar_gasto", "anotar_compra", "anular_anotado"}
 
 # Por debajo de esto, en pesos, casi seguro el modelo se comió los miles ("pagué
-# 40 de internet" son 40.000). Se devuelve para que pregunte, no se anota.
-MONTO_MINIMO = Decimal("500")
+# 40 de internet" son 40.000; "le pagué 500 a Lili" son 500.000). Se devuelve
+# para que pregunte, no se anota.
+MONTO_MINIMO = Decimal("1000")
 
 # Hasta cuántos días atrás se acepta una fecha sin pedir confirmación. Más
 # atrás suele ser un año mal puesto (12/04 leído como abril).
