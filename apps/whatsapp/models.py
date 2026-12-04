@@ -891,6 +891,15 @@ class BookkeepingEntry(models.Model):
     )
     summary = models.CharField(max_length=500, verbose_name="Resumen")
     total = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Total")
+    previous_costs = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="Costos anteriores",
+        help_text=(
+            "En una compra: {id del insumo: {cost, supplier}} como estaban antes de "
+            "anotarla, para devolverlos si se anula."
+        ),
+    )
     cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name="Anulado")
     created_at = models.DateTimeField(auto_now_add=True)
 

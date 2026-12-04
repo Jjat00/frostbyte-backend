@@ -326,6 +326,23 @@ class AnularTests(ContabilidadBase):
         self.vino_gato.refresh_from_db()
         self.assertEqual(self.vino_gato.current_stock, Decimal("2"))
 
+    def test_anular_devuelve_el_precio_anterior(self):
+        self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 4, "precio_unitario": 120000}],
+                     proveedor="Licorera")
+        entrada = BookkeepingEntry.objects.get()
+        self._tools(self.jaime)["anular_anotado"].invoke({"registro": entrada.pk})
+        self.vino_gato.refresh_from_db()
+        self.assertEqual(self.vino_gato.cost_per_unit, Decimal("35000"))
+        self.assertEqual(self.vino_gato.supplier, "")
+
+    def test_anular_no_pisa_el_precio_de_una_compra_posterior(self):
+        self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 4, "precio_unitario": 120000}])
+        mala = BookkeepingEntry.objects.get()
+        self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 1, "precio_unitario": 38000}])
+        self._tools(self.jaime)["anular_anotado"].invoke({"registro": mala.pk})
+        self.vino_gato.refresh_from_db()
+        self.assertEqual(self.vino_gato.cost_per_unit, Decimal("38000"))
+
     def test_no_se_anula_lo_de_otro_ni_dos_veces(self):
         self._gasto(contact=self.empleada)
         entrada = BookkeepingEntry.objects.get()

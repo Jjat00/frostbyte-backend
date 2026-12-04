@@ -504,6 +504,9 @@ def build_bookkeeping_tools(contact):
 
         momento = _momento(dia)
         por_negocio = {}
+        # Costo y proveedor de cada insumo ANTES de esta compra, por orden, para
+        # que anular devuelva el precio anterior y no deje vivo uno equivocado.
+        previos = {}
         with transaction.atomic():
             for insumo, nombre, unidad, cantidad, unitario, prov in lineas:
                 if insumo is None:
@@ -530,9 +533,16 @@ def build_bookkeeping_tools(contact):
                 )
                 # Igual que "marcar comprado" en el panel: stock, último
                 # precio y proveedor del insumo, y totales de la orden.
-                # Con stock fresco: si el mismo insumo viene en dos renglones,
-                # cada uno tiene que sumar sobre lo que dejó el anterior.
-                insumo.refresh_from_db()
+                # Fila bloqueada hasta el final de la transacción: si el mismo
+                # insumo viene en dos renglones, o otro número anota a la vez,
+                # cada suma va sobre el stock que dejó la anterior.
+                insumo = RawMaterial.objects.select_for_update().select_related(
+                    "unit", "business"
+                ).get(pk=insumo.pk)
+                previos.setdefault(orden.pk, {}).setdefault(
+                    str(insumo.pk),
+                    {"cost": str(insumo.cost_per_unit), "supplier": insumo.supplier},
+                )
                 fila.raw_material = insumo
                 fila.mark_as_purchased(quantity=cantidad, price=unitario, supplier=prov)
 
@@ -559,6 +569,7 @@ def build_bookkeeping_tools(contact):
                     purchase_order=orden,
                     summary=detalle[:500],
                     total=orden.actual_total,
+                    previous_costs=previos.get(orden.pk, {}),
                 )
                 gran_total += orden.actual_total
                 resumenes.append(
@@ -633,14 +644,23 @@ def build_bookkeeping_tools(contact):
                 entrada.expense.mark_as_cancelled()
             elif entrada.kind == BookkeepingEntry.Kind.PURCHASE and entrada.purchase_order:
                 orden = entrada.purchase_order
-                for fila in orden.items.filter(is_purchased=True).select_related("raw_material"):
-                    insumo = fila.raw_material
-                    # Stock fresco: el mismo insumo puede venir en dos renglones
-                    insumo.refresh_from_db(fields=["current_stock"])
+                previos = entrada.previous_costs or {}
+                for fila in orden.items.filter(is_purchased=True):
+                    # Bloqueada y fresca: el mismo insumo puede venir en dos
+                    # renglones, y otro número puede estar anotando a la vez
+                    insumo = RawMaterial.objects.select_for_update().get(pk=fila.raw_material_id)
                     insumo.current_stock = max(
                         Decimal("0"), insumo.current_stock - (fila.quantity_purchased or 0)
                     )
-                    insumo.save(update_fields=["current_stock", "updated_at"])
+                    campos = ["current_stock", "updated_at"]
+                    previo = previos.get(str(insumo.pk))
+                    # El precio anterior vuelve solo si nadie lo cambió después:
+                    # una compra válida posterior manda sobre la anulada.
+                    if previo and insumo.cost_per_unit == fila.actual_unit_price:
+                        insumo.cost_per_unit = Decimal(previo["cost"])
+                        insumo.supplier = previo["supplier"]
+                        campos += ["cost_per_unit", "supplier"]
+                    insumo.save(update_fields=campos)
                     fila.is_purchased = False
                     fila.save(update_fields=["is_purchased", "updated_at"])
                 orden.status = PurchaseOrder.Status.CANCELLED
