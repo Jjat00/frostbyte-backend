@@ -583,3 +583,33 @@ class ElPasoLlevaLoQueSeHabloTests(RolesBase):
         self.assertIn("- Tú: Hay de coco a $9.000", segundo)
         self.assertNotIn("Limonada de coco...", segundo, "lo de las tools no viaja")
         self.assertTrue(segundo.endswith("mándame dos de la de coco"))
+
+
+class ElVigiaMiraYRespondeEnElMismoHiloTests(RolesBase):
+    def test_el_rescate_usa_un_solo_rol_leido_fresco(self):
+        from apps.whatsapp import watchdog
+
+        from .models import ChatMessage
+
+        ultimo = ChatMessage.objects.create(
+            phone=JAIME, direction="inbound", body="mándame un mango", wamid="wamid.r"
+        )
+        viejo = WhatsAppContact.objects.get(pk=self.jaime.pk)
+        # Entre el barrido y el rescate, su turno lo pasó a pedir
+        pasar_a_cliente(WhatsAppContact.objects.get(pk=self.jaime.pk))
+        mirado, pedido = [], []
+
+        def ultimo_del_cliente(contact, rol=None):
+            mirado.append(rol)
+            return ""
+
+        def run(contact, texto, **kwargs):
+            pedido.append(kwargs.get("rol"))
+            return AgentTurn(replies=(), message_ids=(), mutated=False)
+
+        with patch("apps.whatsapp.agent.ultimo_del_cliente", side_effect=ultimo_del_cliente), patch(
+            "apps.whatsapp.agent.run_turn", side_effect=run
+        ):
+            watchdog.rescatar(viejo, ultimo)
+        self.assertEqual(mirado, [CLIENTE_ROL])
+        self.assertEqual(pedido, [CLIENTE_ROL])

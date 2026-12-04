@@ -1009,7 +1009,7 @@ def record_messages(contact, entries, rol=None):
         agent.update_state(config, {"messages": messages}, as_node="__start__")
 
 
-def ultimo_del_cliente(contact):
+def ultimo_del_cliente(contact, rol=None):
     """El último mensaje que el hilo tiene como dicho por el cliente, o "".
 
     Lo usa el vigía para no repetir lo que el modelo ya leyó: un turno puede
@@ -1020,7 +1020,9 @@ def ultimo_del_cliente(contact):
     from langchain_core.messages import HumanMessage
 
     try:
-        rol = rol_efectivo(contact)
+        if rol is None:
+            contact.refresh_from_db(fields=["client_mode_until"])
+        rol = rol_efectivo(contact, rol)
         agent = _build_agent(contact, rol=rol)
         state = agent.get_state({"configurable": {"thread_id": _hilo(contact, rol)}})
     except Exception:

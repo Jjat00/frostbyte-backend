@@ -6201,6 +6201,20 @@ class DomiciliosQueVuelvenTests(TestCase):
         self.contact.refresh_from_db()
         self.assertEqual(rol_del_turno(self.contact), CLIENTE)
 
+    def test_si_el_aviso_no_sale_el_dueno_no_queda_pidiendo(self):
+        from .roles import EQUIPO, rol_del_turno
+
+        config = AgentSettings.load()
+        config.owner_phones = self.contact.phone
+        config.save()
+        callado = AgentTurn(replies=(), message_ids=(), mutated=False)
+        with patch("apps.whatsapp.agent.run_turn", return_value=callado), patch(
+            "apps.whatsapp.worker.MESSAGE_GAP_SECONDS", 0
+        ), patch("apps.whatsapp.kapso.send_text"):
+            self.domicilios.avisar(self.contact)
+        self.contact.refresh_from_db()
+        self.assertEqual(rol_del_turno(self.contact), EQUIPO)
+
     def test_si_escribe_y_le_contestan_mientras_piensa_no_sale_el_aviso(self):
         """El turno normal entra, contesta y termina mientras el modelo prepara
         el aviso: para cuando se mira, _active ya está limpio y solo queda el

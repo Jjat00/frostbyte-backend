@@ -145,7 +145,7 @@ def esperando(ahora=None):
     return pendientes
 
 
-def _texto_del_turno(contact, ultimo, ahora):
+def _texto_del_turno(contact, ultimo, ahora, rol=None):
     """Lo que se le da al agente para que retome ese mensaje.
 
     El mensaje del cliente solo se repite cuando el hilo no lo tiene: si el
@@ -155,7 +155,7 @@ def _texto_del_turno(contact, ultimo, ahora):
     from .agent import ultimo_del_cliente
 
     cuanto = _cuanto(ahora - ultimo.created_at)
-    if ultimo.body.strip() and ultimo.body.strip() in ultimo_del_cliente(contact):
+    if ultimo.body.strip() and ultimo.body.strip() in ultimo_del_cliente(contact, rol):
         nota = NOTA_PENDIENTE.format(cuanto=cuanto)
     else:
         nota = NOTA_PERDIDA.format(cuanto=cuanto, texto=ultimo.body)
@@ -180,6 +180,7 @@ def _atendio_un_humano(contact, ultimo, ahora):
 def rescatar(contact, ultimo, ahora=None):
     """Corre el turno que le faltaba a ese cliente y le manda la respuesta."""
     from .agent import run_turn
+    from .roles import rol_efectivo
     from .worker import _deliver, _phone_lock, turno_vivo
 
     ahora = ahora or timezone.now()
@@ -195,11 +196,17 @@ def rescatar(contact, ultimo, ahora=None):
 
     phone_number_id = contact.last_phone_number_id
     with _phone_lock(contact.phone):
+        # Un solo rol, leído fresco, para mirar el hilo y para responder: si
+        # entretanto pasó a pedir como cliente (o volvió al equipo), mirar un
+        # hilo y contestar en el otro perdería su mensaje
+        contact.refresh_from_db(fields=["client_mode_until"])
+        rol = rol_efectivo(contact)
         turn = run_turn(
             contact,
-            _texto_del_turno(contact, ultimo, ahora),
+            _texto_del_turno(contact, ultimo, ahora, rol),
             phone_number_id=phone_number_id,
             message_id=ultimo.wamid,
+            rol=rol,
         )
     if not turn.replies and turn.sticker is None:
         logger.info("El vigía no tenía nada que contestarle a %s", contact.phone)

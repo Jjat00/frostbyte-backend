@@ -374,10 +374,6 @@ def avisar(contact, ahora=None):
     phone_number_id = contact.last_phone_number_id
     nota = NOTA_DOMICILIOS.format(cuanto=_cuanto(ahora - marca))
     with _phone_lock(contact.phone):
-        # Alguien del equipo que quiso pedir: el aviso lo da Clientes, y su
-        # respuesta ("sí, mándalo") tiene que volver a Clientes aunque su modo
-        # cliente ya hubiera caducado
-        pasar_a_cliente(contact)
         turn = run_turn(
             contact,
             nota,
@@ -421,6 +417,10 @@ def avisar(contact, ahora=None):
                 )
             return turn
     logger.info("Se le avisó a %s que los domicilios ya están activos", contact.phone)
+    # Alguien del equipo que quiso pedir: el aviso lo dio Clientes, y su
+    # respuesta ("sí, mándalo") tiene que volver a Clientes aunque su modo
+    # cliente hubiera caducado. Solo si el aviso de verdad sale.
+    pasar_a_cliente(contact)
     _deliver(contact, phone_number_id, turn)
     return turn
 
