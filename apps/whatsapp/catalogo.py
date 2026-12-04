@@ -760,20 +760,44 @@ def _quitar_creado(registro):
             f"{registro.label} ya tiene pedidos, así que no se puede quitar. Si quiere que no "
             "salga más, apágalo."
         )
-    if objeto.updated_at != registro.target_updated_at:
+    tocado = objeto.updated_at != registro.target_updated_at
+    if registro.kind == CatalogChange.Kind.PRODUCT_CREATED:
+        # Cambiarle el precio o el nombre a un tamaño no toca el updated_at del
+        # producto: se miran también sus tamaños, creados antes del registro.
+        tocado = tocado or objeto.variants.filter(updated_at__gt=registro.created_at).exists()
+    if tocado or _dependientes(objeto):
         return (
-            f"{registro.label} cambió después de crearlo (foto, precio u otra cosa), así que "
-            "no lo quité. Si no lo quiere, apágalo o bórralo desde el panel."
-        )
-    if registro.kind == CatalogChange.Kind.PRODUCT_CREATED and CatalogChange.objects.filter(
-        product_id=registro.product_id, created_at__gt=registro.created_at, reverted_at__isnull=True
-    ).exists():
-        return (
-            f"{registro.label} tiene cambios hechos después de crearlo, así que no lo quité. "
-            "Si no lo quiere, apágalo o bórralo desde el panel."
+            f"{registro.label} cambió o se le agregó algo después de crearlo, así que no lo "
+            "quité. Si no lo quiere, apágalo o bórralo desde el panel."
         )
     objeto.delete()
     return None
+
+
+def _dependientes(objeto):
+    """Lo que, aparte de sus tamaños y la bitácora, colgaría de este producto o
+    tamaño y se iría (o quedaría huérfano) al borrarlo: opciones, recetas,
+    insumos, apuestas... Lo que se agregó desde el panel no se borra por chat."""
+    from django.db.models.deletion import Collector, ProtectedError
+
+    propios = {Product, ProductVariant, CatalogChange}
+    collector = Collector(using="default")
+    try:
+        collector.collect([objeto])
+    except ProtectedError:
+        return True
+    if any(model not in propios and objs for model, objs in collector.data.items()):
+        return True
+    if any(qs.model not in propios and qs.exists() for qs in collector.fast_deletes):
+        return True
+    for (field, _), destinos in collector.field_updates.items():
+        if field.model in propios:
+            continue
+        for destino in destinos:
+            if hasattr(destino, "exists") and not destino.exists():
+                continue
+            return True
+    return False
 
 
 def _nombre_de(cambio):

@@ -437,6 +437,34 @@ class CrearTests(CatalogoBase):
         self.assertIn("no lo quité", self._call("deshacer_cambio_carta", cambio=creado.pk))
         self.assertTrue(Product.objects.filter(pk=producto.pk).exists())
 
+    def test_no_quita_si_cambiaron_un_tamano(self):
+        """El precio de un tamaño no toca el updated_at del producto."""
+        self._crear()
+        creado = CatalogChange.objects.get()
+        producto = Product.objects.get(name="Lulo Loco")
+        grande = producto.variants.get(name="Grande")
+        self._call("cambiar_precio", tamano_id=grande.pk, precio=14000)
+        self.assertIn("no lo quité", self._call("deshacer_cambio_carta", cambio=creado.pk))
+        self.assertTrue(Product.objects.filter(pk=producto.pk).exists())
+
+    def test_no_quita_si_le_agregaron_un_tamano(self):
+        self._crear()
+        creado = CatalogChange.objects.get()
+        producto = Product.objects.get(name="Lulo Loco")
+        self._call("agregar_tamano", producto_id=producto.pk, nombre="Jarra", precio=30000)
+        self.assertIn("no lo quité", self._call("deshacer_cambio_carta", cambio=creado.pk))
+
+    def test_no_quita_si_el_panel_le_puso_opciones(self):
+        from apps.products.models import ModifierGroup, ProductModifierGroup
+
+        self._crear()
+        creado = CatalogChange.objects.get()
+        producto = Product.objects.get(name="Lulo Loco")
+        grupo = ModifierGroup.objects.create(name="Toppings", business=self.frostbyte)
+        ProductModifierGroup.objects.create(product=producto, group=grupo)
+        self.assertIn("no lo quité", self._call("deshacer_cambio_carta", cambio=creado.pk))
+        self.assertTrue(Product.objects.filter(pk=producto.pk).exists())
+
     def test_agregar_tamano_y_deshacerlo(self):
         salida = self._call("agregar_tamano", producto_id=self.mango.pk, nombre="Personal", precio=8000)
         self.assertIn("Personal a $8.000", salida)
