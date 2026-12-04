@@ -390,6 +390,18 @@ class AnularTests(ContabilidadBase):
         fila.mark_as_purchased(quantity=Decimal("1"), price=Decimal("38000"))
         self.assertEqual(self._anular_ultimas(chat), Decimal("38000"))
 
+    def test_un_ajuste_a_mano_entre_dos_anuladas_se_conserva(self):
+        a = self._comprar_vino(60000)
+        self._anular_ultimas(a)
+        RawMaterial.objects.filter(pk=self.vino_gato.pk).update(cost_per_unit=Decimal("50000"))
+        b = self._comprar_vino(60000)
+        self.assertEqual(self._anular_ultimas(b), Decimal("50000"))
+
+    def test_un_ajuste_a_mano_despues_de_la_compra_no_se_pisa(self):
+        a = self._comprar_vino(120000)
+        RawMaterial.objects.filter(pk=self.vino_gato.pk).update(cost_per_unit=Decimal("50000"))
+        self.assertEqual(self._anular_ultimas(a), Decimal("50000"))
+
     def test_no_se_anula_lo_de_otro_ni_dos_veces(self):
         self._gasto(contact=self.empleada)
         entrada = BookkeepingEntry.objects.get()
