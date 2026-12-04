@@ -370,6 +370,14 @@ class AnularTests(ContabilidadBase):
         self.assertEqual(self._anular_ultimas(b), Decimal("120000"))
         self.assertEqual(self._anular_ultimas(a), Decimal("35000"))
 
+    def test_una_compra_de_ayer_anotada_despues_sigue_mandando(self):
+        hoy = self._comprar_vino(120000)
+        ayer = (timezone.localdate() - timedelta(days=1)).isoformat()
+        self._compra(
+            [{"insumo_id": self.vino_gato.pk, "cantidad": 1, "precio_unitario": 38000}], fecha=ayer
+        )
+        self.assertEqual(self._anular_ultimas(hoy), Decimal("38000"))
+
     def test_no_se_anula_lo_de_otro_ni_dos_veces(self):
         self._gasto(contact=self.empleada)
         entrada = BookkeepingEntry.objects.get()

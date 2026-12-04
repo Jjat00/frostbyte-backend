@@ -22,7 +22,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from difflib import SequenceMatcher
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
@@ -223,41 +223,45 @@ def build_prompt():
     )
 
 
-def _orden_clave(orden):
-    return (orden.purchased_at or orden.created_at, orden.pk)
-
-
 def _costo_vigente(insumo, anulada):
     """(costo, proveedor) que le queda al insumo al anular la orden `anulada`.
 
-    Manda la última compra que siga en pie (del chat o del panel). Pero si
-    después de ella hubo compras por chat, la primera de esas guardó cómo
-    estaba el insumo justo antes (`previous_costs`), y eso incluye un ajuste
-    hecho a mano en el panel. Sin ninguna compra en pie, vuelve lo que había
-    antes de la primera compra anotada por chat. None si no hay de dónde
-    sacarlo: entonces no se toca.
+    Todo va por el orden REAL en que se tocó el insumo, no por la fecha de la
+    compra: una compra de ayer anotada hoy cambió el costo hoy.
+
+    Manda la última compra que siga en pie (del chat o del panel), salvo que
+    después de ella se haya anotado por chat alguna compra ya anulada: la
+    primera de esas guardó cómo estaba el insumo justo antes
+    (`previous_costs`), lo que incluye un ajuste hecho a mano en el panel. Sin
+    ninguna compra en pie, vuelve lo de antes de la primera compra por chat.
+    None si no hay de dónde sacarlo: entonces no se toca.
     """
     clave = str(insumo.pk)
-    filas = (
+    ultima = (
         PurchaseOrderItem.objects.filter(
             raw_material=insumo,
             is_purchased=True,
             purchase_order__status=PurchaseOrder.Status.PURCHASED,
         )
         .exclude(purchase_order=anulada)
-        .select_related("purchase_order")
+        .order_by("-updated_at", "-pk")
+        .first()
     )
-    ultima = max(filas, key=lambda f: (_orden_clave(f.purchase_order), f.pk), default=None)
-    desde = _orden_clave(ultima.purchase_order) if ultima else None
-    entradas = [
-        e
-        for e in BookkeepingEntry.objects.filter(
-            kind=BookkeepingEntry.Kind.PURCHASE, purchase_order__isnull=False
-        ).select_related("purchase_order")
-        if clave in (e.previous_costs or {})
-        and (desde is None or _orden_clave(e.purchase_order) > desde)
-    ]
-    primera = min(entradas, key=lambda e: _orden_clave(e.purchase_order), default=None)
+    # Solo las fotos de compras que ya no están en pie: la de una compra
+    # vigente describe un estado que esa misma compra ya reemplazó.
+    entradas = BookkeepingEntry.objects.filter(
+        kind=BookkeepingEntry.Kind.PURCHASE,
+        purchase_order__isnull=False,
+    ).filter(
+        models.Q(purchase_order=anulada)
+        | models.Q(purchase_order__status=PurchaseOrder.Status.CANCELLED)
+    )
+    if ultima is not None:
+        entradas = entradas.filter(created_at__gt=ultima.updated_at)
+    primera = next(
+        (e for e in entradas.order_by("created_at", "pk") if clave in (e.previous_costs or {})),
+        None,
+    )
     if primera is not None:
         previo = primera.previous_costs[clave]
         return Decimal(previo["cost"]), previo.get("supplier", "")
