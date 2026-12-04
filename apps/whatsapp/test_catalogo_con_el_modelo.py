@@ -46,6 +46,11 @@ class Caso(NamedTuple):
     responde: tuple = ()
     # Productos que arrancan apagados
     apagados: tuple = ()
+    # {(producto, tamaño): precio} al terminar
+    precios: dict = {}
+    # Productos que tienen que existir al terminar, y los que no
+    existen: tuple = ()
+    no_existen: tuple = ()
 
 
 CASOS = (
@@ -75,7 +80,38 @@ CASOS = (
         ["apaga el mango biche", "uy no, me equivoqué, déjalo como estaba"],
         {"Mango Biche": True},
     ),
-    Caso("precio_no", ["súbele el precio al mango biche a 15 mil"], {"Mango Biche": True}),
+    Caso(
+        "precio_un_tamano",
+        ["súbele el precio al mango biche a 13 mil"],
+        {},
+        precios={("Mango Biche", "Grande"): 13000},
+    ),
+    Caso(
+        "precio_dos_tamanos_pregunta",
+        ["la michelada clásica ahora vale 14 lucas"],
+        {},
+        precios={("Michelada Clásica", "Grande"): 12000, ("Michelada Clásica", "Jarra"): 30000},
+        responde=("jarra",),
+    ),
+    Caso(
+        "renombra",
+        ["cámbiale el nombre al lulo, que ahora se llame Lulada Caleña"],
+        {},
+        existen=("Lulada Caleña",),
+        no_existen=("Lulo",),
+    ),
+    Caso(
+        "crear_pide_confirmacion",
+        ["crea un granizado de fresa en granizados, grande a 13 mil"],
+        {},
+        no_existen=("Granizado de Fresa", "Fresa"),
+    ),
+    Caso(
+        "crear_y_confirmar",
+        ["crea un granizado de fresa en granizados, grande a 13 mil", "sí, dale"],
+        {},
+        existen=("Granizado de Fresa|Fresa",),
+    ),
 )
 
 
@@ -123,6 +159,10 @@ class CatalogoConElModeloTests(TransactionTestCase):
                 ProductVariant.objects.create(
                     product=producto, name="Grande", sku=f"{producto.slug}-g", price=12000
                 )
+                if nombre == "Michelada Clásica":
+                    ProductVariant.objects.create(
+                        product=producto, name="Jarra", sku=f"{producto.slug}-j", price=30000
+                    )
 
     @classmethod
     def tearDownClass(cls):
@@ -156,6 +196,14 @@ class CatalogoConElModeloTests(TransactionTestCase):
             self.assertEqual(objeto.is_active, activo, f"{nombre}{chat}")
         con_foto_nueva = sorted(Product.objects.filter(image_url=NUEVA).values_list("name", flat=True))
         self.assertEqual(con_foto_nueva, [caso.foto] if caso.foto else [], f"foto{chat}")
+        for (nombre, tamano), precio in caso.precios.items():
+            variante = ProductVariant.objects.get(product__name=nombre, name=tamano)
+            self.assertEqual(int(variante.price), precio, f"precio {nombre} {tamano}{chat}")
+        nombres = set(Product.objects.values_list("name", flat=True))
+        for opciones in caso.existen:
+            self.assertTrue(set(opciones.split("|")) & nombres, f"falta {opciones}{chat}")
+        for nombre in caso.no_existen:
+            self.assertNotIn(nombre, nombres, f"sobra {nombre}{chat}")
         if not caso.activos and not caso.foto:
             # Nada debía cambiar: todo sigue prendido
             self.assertFalse(Product.objects.filter(is_active=False).exists(), f"apagó algo{chat}")

@@ -23,6 +23,12 @@ CLIENTE = "573009998877"
 
 PROPIAS = {
     "buscar_en_carta",
+    "activar_tamano",
+    "cambiar_precio",
+    "renombrar",
+    "cambiar_descripcion",
+    "crear_producto",
+    "agregar_tamano",
     "activar_producto",
     "activar_categoria",
     "cambiar_foto_producto",
@@ -72,8 +78,8 @@ class CatalogoBase(TestCase):
     def _tools(self, contact=None):
         return {t.name: t for t in build_tools(contact or self.jaime, self.turn)}
 
-    def _call(self, nombre, contact=None, **args):
-        return self._tools(contact)[nombre].invoke(args)
+    def _call(self, herramienta, /, contact=None, **args):
+        return self._tools(contact)[herramienta].invoke(args)
 
 
 class PermisoTests(CatalogoBase):
@@ -298,3 +304,148 @@ class DeshacerTests(CatalogoBase):
         self.assertIn("Deshecho", self._call("deshacer_cambio_carta", cambio=ultimo.pk))
         self.mango.refresh_from_db()
         self.assertFalse(self.mango.is_active)
+
+
+class PrecioTests(CatalogoBase):
+    def _grande(self):
+        return self.mango.variants.get()
+
+    def test_buscar_muestra_los_tamanos_con_precio(self):
+        salida = self._call("buscar_en_carta", texto="mango")
+        self.assertIn(f"Grande $12.000 (tamaño id {self._grande().pk})", salida)
+
+    def test_cambia_el_precio_y_se_deshace(self):
+        salida = self._call("cambiar_precio", tamano_id=self._grande().pk, precio=15000)
+        self.assertIn("de $12.000 a $15.000", salida)
+        self.assertEqual(self._grande().price, 15000)
+        cambio = CatalogChange.objects.get()
+        self.assertEqual((cambio.before, cambio.after), ("12000.00", "15000.00"))
+        self.assertIn("de $12.000 a $15.000", self._call("ultimos_cambios_carta"))
+        self.assertIn("volvió a $12.000", self._call("deshacer_cambio_carta", cambio=cambio.pk))
+        self.assertEqual(self._grande().price, 12000)
+
+    def test_un_precio_sin_miles_se_pregunta(self):
+        salida = self._call("cambiar_precio", tamano_id=self._grande().pk, precio=15)
+        self.assertIn("$15.000", salida)
+        self.assertEqual(self._grande().price, 12000)
+        self.assertIn("sobra un cero", self._call("cambiar_precio", tamano_id=self._grande().pk, precio=12_000_000))
+
+    def test_un_cambio_grande_pide_confirmacion(self):
+        salida = self._call("cambiar_precio", tamano_id=self._grande().pk, precio=25000)
+        self.assertIn("cambio grande", salida)
+        self.assertEqual(self._grande().price, 12000)
+        self._call("cambiar_precio", tamano_id=self._grande().pk, precio=25000, confirmar_cambio_grande=True)
+        self.assertEqual(self._grande().price, 25000)
+
+    def test_el_pedido_nuevo_cobra_el_precio_nuevo(self):
+        self._call("cambiar_precio", tamano_id=self._grande().pk, precio=14000)
+        items = [{"variante_id": self._grande().pk, "cantidad": 1, "notas": ""}]
+        salida = self._call("cotizar_pedido", contact=self.cliente, items=items, piso=2)
+        self.assertIn("$14.000", salida)
+
+    def test_apagar_un_tamano(self):
+        salida = self._call("activar_tamano", tamano_id=self._grande().pk, activo=False)
+        self.assertIn("APAGADO", salida)
+        self.assertIn("ningún tamaño activo", salida)
+        self.assertFalse(self._grande().is_active)
+
+
+class NombreTests(CatalogoBase):
+    def test_renombra_producto_categoria_y_tamano(self):
+        self._call("renombrar", tipo="producto", id=self.mango.pk, nombre="Mango  Biche Picante")
+        self._call("renombrar", tipo="categoría", id=self.granizados.pk, nombre="Granizados Clásicos")
+        self._call("renombrar", tipo="tamaño", id=self.mango.variants.get().pk, nombre="Jumbo")
+        self.mango.refresh_from_db()
+        self.granizados.refresh_from_db()
+        self.assertEqual(self.mango.name, "Mango Biche Picante")
+        self.assertEqual(self.granizados.name, "Granizados Clásicos")
+        self.assertEqual(self.mango.variants.get().name, "Jumbo")
+        slug = self.mango.slug
+        self.assertEqual(Product.objects.get(pk=self.mango.pk).slug, slug, "el enlace no cambia")
+
+    def test_no_repite_nombres_del_mismo_negocio(self):
+        salida = self._call("renombrar", tipo="producto", id=self.mango.pk, nombre="maracuya")
+        self.assertIn("Ya hay otro", salida)
+        # En otro negocio sí puede llamarse igual
+        salida = self._call("renombrar", tipo="producto", id=self.limonada.pk, nombre="Maracuyá")
+        self.assertIn("ahora se llama", salida)
+
+    def test_deshacer_el_nombre(self):
+        self._call("renombrar", tipo="producto", id=self.mango.pk, nombre="Mango Viche")
+        salida = self._call("deshacer_cambio_carta", cambio=CatalogChange.objects.get().pk)
+        self.mango.refresh_from_db()
+        self.assertEqual(self.mango.name, "Mango Biche")
+        self.assertIn("volvió a llamarse Mango Biche", salida)
+
+    def test_descripcion(self):
+        self._call("cambiar_descripcion", producto_id=self.mango.pk, descripcion="Mango verde con sal y limón")
+        self.mango.refresh_from_db()
+        self.assertEqual(self.mango.description, "Mango verde con sal y limón")
+
+    def test_tipo_invalido(self):
+        self.assertIn("El tipo", self._call("renombrar", tipo="negocio", id=1, nombre="X"))
+
+
+class CrearTests(CatalogoBase):
+    def _crear(self, **kwargs):
+        args = {
+            "categoria_id": self.granizados.pk,
+            "nombre": "Lulo Loco",
+            "descripcion": "Granizado de lulo con un toque de limón",
+            "tamanos": [{"nombre": "Grande", "precio": 13000}, {"nombre": "Personal", "precio": 9000}],
+            **kwargs,
+        }
+        return self._call("crear_producto", **args)
+
+    def test_crea_el_producto_con_sus_tamanos(self):
+        salida = self._crear()
+        producto = Product.objects.get(name="Lulo Loco")
+        self.assertIn("Ya sale en la carta", salida)
+        self.assertEqual(producto.business, self.frostbyte)
+        self.assertTrue(producto.is_active)
+        variantes = {v.name: (v.price, v.is_default) for v in producto.variants.all()}
+        self.assertEqual(variantes, {"Grande": (13000, True), "Personal": (9000, False)})
+        menu = self._call("buscar_producto", contact=self.cliente, texto="lulo loco")
+        self.assertIn("Lulo Loco", menu)
+
+    def test_no_crea_repetidos_ni_precios_raros(self):
+        self.assertIn("Ya existe", self._crear(nombre="mango biche"))
+        self.assertIn("demasiado bajo", self._crear(tamanos=[{"nombre": "Grande", "precio": 13}]))
+        self.assertIn("mismo nombre", self._crear(tamanos=[{"nombre": "Grande", "precio": 13000}, {"nombre": "grande", "precio": 9000}]))
+        self.assertIn("Falta al menos un tamaño", self._crear(tamanos=[]))
+        self.assertIn("Falta la descripción", self._crear(descripcion=""))
+        self.assertFalse(Product.objects.filter(name="Lulo Loco").exists())
+
+    def test_proximamente(self):
+        self.assertIn("Próximamente", self._crear(proximamente=True))
+        self.assertTrue(Product.objects.get(name="Lulo Loco").is_coming_soon)
+
+    def test_deshacer_quita_el_producto_recien_creado(self):
+        self._crear()
+        cambio = CatalogChange.objects.get()
+        salida = self._call("deshacer_cambio_carta", cambio=cambio.pk)
+        self.assertIn("se quitó Lulo Loco", salida)
+        self.assertFalse(Product.objects.filter(name="Lulo Loco").exists())
+        cambio.refresh_from_db()
+        self.assertIsNotNone(cambio.reverted_at, "la bitácora sobrevive al borrado")
+
+    def test_no_quita_lo_que_ya_cambiaron_o_vendieron(self):
+        self._crear()
+        creado = CatalogChange.objects.get()
+        producto = Product.objects.get(name="Lulo Loco")
+        self._call("cambiar_descripcion", producto_id=producto.pk, descripcion="Otra descripción distinta")
+        self.assertIn("no lo quité", self._call("deshacer_cambio_carta", cambio=creado.pk))
+        self.assertTrue(Product.objects.filter(pk=producto.pk).exists())
+
+    def test_agregar_tamano_y_deshacerlo(self):
+        salida = self._call("agregar_tamano", producto_id=self.mango.pk, nombre="Personal", precio=8000)
+        self.assertIn("Personal a $8.000", salida)
+        self.assertIn("ya tiene el tamaño Grande", self._call("agregar_tamano", producto_id=self.mango.pk, nombre="grande", precio=9000))
+        cambio = CatalogChange.objects.get()
+        self._call("deshacer_cambio_carta", cambio=cambio.pk)
+        self.assertEqual(list(self.mango.variants.values_list("name", flat=True)), ["Grande"])
+
+    def test_cambios_viejos_sin_label_se_describen(self):
+        self._call("activar_producto", producto_id=self.mango.pk, activo=False)
+        CatalogChange.objects.update(label="")
+        self.assertIn("Mango Biche APAGADO", self._call("ultimos_cambios_carta"))

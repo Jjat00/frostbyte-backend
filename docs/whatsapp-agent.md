@@ -515,21 +515,30 @@ anotar gastos toca dinero y puede dársele a alguien del equipo sin darle el mod
 
 ## La carta por chat
 
-Desde los números de `owner_phones` Frosty apaga y prende productos y categorías y les cambia
-la foto a los productos (`catalogo.py`). Es el mismo cambio que en el panel: lo apagado deja de
-salir en la carta y, con un cliente, Frosty dice que hoy no hay.
+Desde los números de `owner_phones` Frosty maneja la carta (`catalogo.py`). Es el mismo cambio
+que en el panel: lo apagado deja de salir en la carta y, con un cliente, Frosty dice que hoy no
+hay. Cotizar y pedir exigen producto, tamaño, categoría y negocio activos (`tools.VENDIBLE`).
 
-- `buscar_en_carta` encuentra productos y categorías, también los apagados, con su id. Si hay
-  dos parecidos el modelo pregunta cuál.
-- `activar_producto` y `activar_categoria`. Apagar una categoría oculta todos sus productos; la
-  tool dice cuántos.
-- `cambiar_foto_producto` usa la última imagen que mandó el dueño (la misma que se guarda para
-  los stickers, `StickerDraft`), si llegó hace menos de 30 minutos. Se endereza, se achica a
-  1600 px, se sube a R2 como las del panel y se consume.
-- `CatalogChange` guarda lo que había antes: `ultimos_cambios_carta` y `deshacer_cambio_carta`
-  (7 días, solo lo propio). Deshacer no pisa un cambio posterior hecho desde el panel. Así se
-  vuelve también a la foto anterior: las fotos viejas no se borran de R2.
-- Precios, nombres, crear y borrar productos siguen solo en el panel.
+- `buscar_en_carta` encuentra productos y categorías, también los apagados, con sus ids y los
+  tamaños con precio. Si hay dos parecidos el modelo pregunta cuál.
+- Prender y apagar: `activar_producto`, `activar_categoria` (dice cuántos productos oculta) y
+  `activar_tamano`.
+- `cambiar_precio` es por tamaño. Pesos enteros entre $1.000 y $2.000.000; un cambio de más del
+  50 % devuelve "confírmalo" y solo se aplica con `confirmar_cambio_grande`. Los pedidos ya
+  hechos guardan su precio.
+- `renombrar` (producto, categoría o tamaño; no repite nombres dentro del mismo negocio o
+  producto; el slug no cambia) y `cambiar_descripcion`.
+- `crear_producto` con sus tamaños y precios (el primero por defecto) y `agregar_tamano`. El
+  prompt exige mostrar el resumen y esperar el sí; si no le dieron descripción, la escribe sin
+  gramos ni medidas. Opciones y costeo siguen en el panel.
+- `cambiar_foto_producto` usa la última imagen que mandó el dueño (`StickerDraft`), si llegó hace
+  menos de 30 minutos. Se endereza, se achica a 1600 px, se sube a R2 como las del panel y se
+  consume.
+- `CatalogChange` guarda lo que había antes y el `updated_at` del objeto tras el cambio:
+  `ultimos_cambios_carta` y `deshacer_cambio_carta` (7 días, solo lo propio). Deshacer no pisa
+  un cambio posterior, ni por chat ni desde el panel. Deshacer una creación borra el producto o
+  el tamaño solo si nadie lo tocó ni lo vendió.
+- Borrar, mover de categoría, opciones y costeo siguen solo en el panel.
 - Chats reales contra el modelo: `PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test
   apps.whatsapp.test_catalogo_con_el_modelo`.
 

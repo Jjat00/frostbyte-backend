@@ -915,8 +915,8 @@ class BookkeepingEntry(models.Model):
 class CatalogChange(models.Model):
     """Un cambio a la carta que el dueño hizo por WhatsApp.
 
-    Apagar o prender un producto o una categoría y cambiarle la foto a un
-    producto. El cambio vive en `products` y se ve en el panel como cualquier
+    Apagar o prender, renombrar, cambiar precios, fotos y descripciones, y
+    crear productos o tamaños. El cambio vive en `products` y se ve en el panel como cualquier
     otro; esto es la bitácora del chat: quién lo hizo y qué había antes, para
     poder deshacerlo ("no, vuelve a poner la foto de antes") sin que el modelo
     tenga que recordar URLs.
@@ -926,6 +926,14 @@ class CatalogChange(models.Model):
         PRODUCT_ACTIVE = "product_active", "Producto activo"
         CATEGORY_ACTIVE = "category_active", "Categoría activa"
         PRODUCT_IMAGE = "product_image", "Foto del producto"
+        PRODUCT_NAME = "product_name", "Nombre del producto"
+        PRODUCT_DESCRIPTION = "product_description", "Descripción del producto"
+        CATEGORY_NAME = "category_name", "Nombre de la categoría"
+        VARIANT_NAME = "variant_name", "Nombre del tamaño"
+        VARIANT_PRICE = "variant_price", "Precio del tamaño"
+        VARIANT_ACTIVE = "variant_active", "Tamaño activo"
+        PRODUCT_CREATED = "product_created", "Producto creado"
+        VARIANT_CREATED = "variant_created", "Tamaño agregado"
 
     contact = models.ForeignKey(
         WhatsAppContact,
@@ -936,7 +944,7 @@ class CatalogChange(models.Model):
     kind = models.CharField(max_length=20, choices=Kind.choices, verbose_name="Tipo")
     product = models.ForeignKey(
         "products.Product",
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="whatsapp_changes",
@@ -944,12 +952,22 @@ class CatalogChange(models.Model):
     )
     category = models.ForeignKey(
         "products.Category",
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="whatsapp_changes",
         verbose_name="Categoría",
     )
+    variant = models.ForeignKey(
+        "products.ProductVariant",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="whatsapp_changes",
+        verbose_name="Tamaño",
+    )
+    # El nombre de lo que se cambió, para la bitácora aunque después se borre
+    label = models.CharField(max_length=200, blank=True, verbose_name="Qué")
     before = models.TextField(blank=True, verbose_name="Antes")
     after = models.TextField(blank=True, verbose_name="Después")
     target_updated_at = models.DateTimeField(
@@ -970,5 +988,5 @@ class CatalogChange(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        target = self.product or self.category
+        target = self.variant or self.product or self.category
         return f"{self.get_kind_display()}: {target} ({self.before} -> {self.after})"

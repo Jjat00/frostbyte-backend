@@ -1936,9 +1936,9 @@ def build_tools(contact, turn=None):
             tools.append(enviar_botones)
         if config.reactions_enabled and turn.message_id:
             tools.append(reaccionar)
-    # El dueño configura al agente por chat. Estas tools tocan cómo habla y qué
-    # manda, nunca el dinero: los pedidos, los precios y los estados se siguen
-    # gestionando con las mismas tools que para cualquier cliente.
+    # El dueño configura al agente y la carta por chat: cómo habla, qué manda y
+    # qué se vende a qué precio. Sus pedidos y su plata se siguen gestionando
+    # con las mismas tools que para cualquier cliente.
     if config.is_owner(contact.phone):
         tools += [
             guardar_sticker,
@@ -1947,7 +1947,7 @@ def build_tools(contact, turn=None):
             quitar_sticker,
             ajustar_tono,
         ]
-        # La carta: apagar, prender y cambiar fotos. Tampoco toca precios.
+        # La carta: estados, precios, nombres, fotos y productos nuevos
         from .catalogo import build_catalog_tools
 
         tools += build_catalog_tools(contact)

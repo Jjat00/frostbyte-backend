@@ -50,10 +50,16 @@ MUTATING_TOOLS = {
     "anotar_gasto",
     "anotar_compra",
     "anular_anotado",
-    # La carta por chat (catalogo.MUTATING): apagar, prender, cambiar la foto
+    # La carta por chat (catalogo.MUTATING): estados, precios, nombres, fotos, crear
     "activar_producto",
     "activar_categoria",
+    "activar_tamano",
     "cambiar_foto_producto",
+    "cambiar_precio",
+    "renombrar",
+    "cambiar_descripcion",
+    "crear_producto",
+    "agregar_tamano",
     "deshacer_cambio_carta",
 }
 
