@@ -46,6 +46,16 @@ logger = logging.getLogger(__name__)
 SILENCE_MARK = "[SIN RESPUESTA]"
 
 
+# Lo que se puede cotizar y pedir: lo mismo que muestra el menú. Los ids de
+# variante que el cliente ya vio siguen en su chat aunque el dueño apague el
+# producto, su categoría o el negocio a mitad de la conversación.
+VENDIBLE = {
+    "is_active": True,
+    "product__is_active": True,
+    "product__category__is_active": True,
+    "product__category__business__is_active": True,
+}
+
 def normalize_phone(phone):
     """Deja solo dígitos (ej. '+57 300 123-4567' -> '573001234567')."""
     return re.sub(r"\D", "", phone or "")
@@ -948,7 +958,7 @@ def build_tools(contact, turn=None):
         for item in items:
             try:
                 variant = ProductVariant.objects.select_related("product").get(
-                    pk=item.variante_id, is_active=True, product__is_active=True
+                    pk=item.variante_id, **VENDIBLE
                 )
             except ProductVariant.DoesNotExist:
                 return f"ERROR: la variante {item.variante_id} no existe o no está activa. Revisa el menú."
@@ -1153,7 +1163,7 @@ def build_tools(contact, turn=None):
             try:
                 variants[item.variante_id] = ProductVariant.objects.select_related(
                     "product"
-                ).get(pk=item.variante_id, is_active=True, product__is_active=True)
+                ).get(pk=item.variante_id, **VENDIBLE)
             except ProductVariant.DoesNotExist:
                 return f"ERROR: la variante {item.variante_id} no existe o no está activa. Revisa el menú."
 
@@ -1366,7 +1376,7 @@ def build_tools(contact, turn=None):
             for item in agregar_items:
                 try:
                     variant = ProductVariant.objects.select_related("product").get(
-                        pk=item.variante_id, is_active=True, product__is_active=True
+                        pk=item.variante_id, **VENDIBLE
                     )
                 except ProductVariant.DoesNotExist:
                     transaction.set_rollback(True)

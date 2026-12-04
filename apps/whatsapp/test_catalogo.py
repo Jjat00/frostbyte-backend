@@ -162,6 +162,14 @@ class ActivarTests(CatalogoBase):
         menu = self._call("buscar_producto", contact=self.cliente, texto="mango biche")
         self.assertIn("HOY no está disponible", menu)
 
+    def test_con_la_categoria_apagada_no_se_cotiza_aunque_ya_tenga_el_id(self):
+        """El cliente vio el menú antes de que el dueño apagara la categoría."""
+        variante = self.mango.variants.get()
+        self._call("activar_categoria", categoria_id=self.granizados.pk, activo=False)
+        items = [{"variante_id": variante.pk, "cantidad": 1, "notas": ""}]
+        salida = self._call("cotizar_pedido", contact=self.cliente, items=items, piso=2)
+        self.assertIn("ERROR", salida)
+
     def test_ids_que_no_existen(self):
         self.assertIn("no existe", self._call("activar_producto", producto_id=99999, activo=False))
         self.assertIn("no existe", self._call("activar_categoria", categoria_id=99999, activo=False))
