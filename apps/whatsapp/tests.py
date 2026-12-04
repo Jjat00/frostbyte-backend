@@ -1360,16 +1360,27 @@ class ClientesSinNumeroTests(TestCase):
         self.assertEqual(_find_contact(BSUID, BSUID), known)
         self.assertEqual(WhatsAppContact.objects.count(), 1)
 
-    def test_los_pedidos_de_un_cliente_sin_numero_se_emparejan_por_su_celular(self):
+    def test_los_pedidos_de_un_cliente_sin_numero_son_los_de_su_chat(self):
+        """El celular que dio el cliente no abre pedidos: el vínculo con el
+        chat (o el BSUID en el pedido) sí."""
         from .tools import _customer_orders
 
         contact = WhatsAppContact.objects.create(
             phone=BSUID, wa_user_id=BSUID, contact_phone="573001234567"
         )
-        order = Order.objects.create(
+        suyo = Order.objects.create(
             source=Order.Source.WHATSAPP, customer_phone="573001234567", customer_name="Dayana"
         )
-        self.assertEqual(list(_customer_orders(contact)), [order])
+        contact.orders.add(suyo)
+        para_recoger = Order.objects.create(
+            source=Order.Source.WHATSAPP, customer_phone=BSUID, customer_name="Dayana"
+        )
+        Order.objects.create(
+            source=Order.Source.STAFF, customer_phone="573001234567", customer_name="Otra persona"
+        )
+        self.assertEqual(
+            set(_customer_orders(contact)), {suyo, para_recoger}, "el del mismo celular hecho en el panel no"
+        )
 
     def test_la_notificacion_del_pedido_sale_por_whatsapp_y_no_por_el_celular(self):
         from .signals import _destination
@@ -1380,6 +1391,100 @@ class ClientesSinNumeroTests(TestCase):
         self.assertEqual(_destination("573001234567"), (contact, BSUID))
         normal = WhatsAppContact.objects.create(phone=PHONE)
         self.assertEqual(_destination(PHONE), (normal, PHONE))
+
+
+class CelularAjenoNoAbrePedidosTests(TestCase):
+    """Hueco del 04-12-2026: un cliente con el número oculto (BSUID) hacía un
+    domicilio dando el celular de OTRA persona y, desde ese momento, Frosty le
+    mostraba los pedidos de esa persona y le dejaba cambiarlos o cancelarlos.
+    El celular lo escribe el cliente y nadie verifica que sea suyo: sirve para
+    que el equipo lo llame, nunca para decidir qué pedidos son de quién."""
+
+    VICTIMA = "573001234567"
+
+    def setUp(self):
+        from django.conf import settings as dj_settings
+
+        from apps.business.models import Business
+        from apps.orders.models import StoreSettings
+        from apps.products.models import Category, Product, ProductVariant
+
+        food, _ = Business.objects.get_or_create(
+            slug="frostbyte-food", defaults={"name": "Frostbyte Food"}
+        )
+        categoria = Category.objects.create(name="Salchipapas", slug="salchipapas", business=food)
+        producto = Product.objects.create(
+            name="Salchipapa con Queso", category=categoria, business=food, description="Con queso"
+        )
+        self.variante = ProductVariant.objects.create(
+            product=producto, name="Personal", sku="SPQ-1", price=18000
+        )
+        cfg = StoreSettings.load()
+        cfg.is_open = True
+        cfg.customer_ordering_enabled = True
+        cfg.save()
+
+        # La víctima pidió por WhatsApp con su número visible
+        self.ajeno = Order.objects.create(
+            source=Order.Source.WHATSAPP,
+            order_type=Order.OrderType.DELIVERY,
+            customer_phone=self.VICTIMA,
+            customer_name="Víctima",
+            delivery_address="Calle de la víctima 1-23",
+        )
+        self.contact = WhatsAppContact.objects.create(
+            phone=BSUID,
+            wa_user_id=BSUID,
+            last_location_lat=dj_settings.DELIVERY_CENTER_LAT,
+            last_location_lng=dj_settings.DELIVERY_CENTER_LNG,
+        )
+        self.tools = {t.name: t for t in build_tools(self.contact)}
+        # El que oculta su número pide dando el celular de la víctima
+        resultado = self.tools["crear_pedido"].invoke(
+            {
+                "items": [{"variante_id": self.variante.id, "cantidad": 1, "notas": ""}],
+                "nombre_cliente": "Intruso",
+                "metodo_pago": "cash",
+                "paga_con": "exacto",
+                "direccion": "Carrera 11 #21-17",
+                "telefono_contacto": "300 123 4567",
+            }
+        )
+        self.assertIn("PEDIDO CREADO", resultado)
+        self.propio = Order.objects.exclude(pk=self.ajeno.pk).get()
+
+    def test_el_historial_no_trae_los_pedidos_del_celular_que_dio(self):
+        historial = self.tools["consultar_historial_cliente"].invoke({})
+        self.assertNotIn("Víctima", historial)
+        self.assertEqual(historial.count("\n- "), 1, historial)
+
+    def test_no_puede_consultar_el_pedido_ajeno(self):
+        resultado = self.tools["consultar_pedido"].invoke(
+            {"numero_pedido": self.ajeno.order_number}
+        )
+        self.assertNotIn(self.ajeno.order_number, resultado)
+        self.assertIn("No encontré", resultado)
+
+    def test_no_puede_cancelar_ni_cambiar_el_pedido_ajeno(self):
+        from .tools import _customer_orders
+
+        self.assertNotIn(self.ajeno, _customer_orders(self.contact))
+        with patch("apps.whatsapp.intencion.leer_cancelar", return_value="anular"):
+            self.tools["cancelar_pedido"].invoke(
+                {
+                    "numero_pedido": self.ajeno.order_number,
+                    "lo_que_dijo_el_cliente": f"cancela el pedido {self.ajeno.order_number}",
+                }
+            )
+        self.ajeno.refresh_from_db()
+        self.assertNotEqual(self.ajeno.status, Order.Status.CANCELLED)
+
+    def test_su_propio_domicilio_si_lo_ve_aunque_lleve_el_celular(self):
+        self.assertEqual(self.propio.customer_phone, self.VICTIMA, "el equipo ve a quién llamar")
+        resultado = self.tools["consultar_pedido"].invoke(
+            {"numero_pedido": self.propio.order_number}
+        )
+        self.assertIn(self.propio.order_number, resultado)
 
 
 class ClienteSinNumeroPideCelularTests(TestCase):

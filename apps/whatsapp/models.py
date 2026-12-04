@@ -51,6 +51,17 @@ class WhatsAppContact(models.Model):
             "(contactos identificados por BSUID)"
         ),
     )
+    # Qué pedidos salieron de este chat. El celular de contacto no sirve para
+    # eso: lo escribe el cliente y nadie verifica que sea suyo, así que quien
+    # oculta su número y da el de otra persona veía, cambiaba y cancelaba los
+    # pedidos de esa persona. Este vínculo lo pone crear_pedido y no se puede
+    # dictar desde el chat.
+    orders = models.ManyToManyField(
+        "orders.Order",
+        blank=True,
+        related_name="whatsapp_contacts",
+        verbose_name="Pedidos hechos desde este chat",
+    )
     profile_name = models.CharField(
         max_length=200,
         blank=True,

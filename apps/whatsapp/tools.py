@@ -14,6 +14,7 @@ from difflib import SequenceMatcher
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
@@ -268,15 +269,16 @@ def _order_summary(order):
 
 
 def _customer_orders(contact):
-    """Pedidos históricos del contacto, emparejados por los últimos dígitos."""
+    """Pedidos del contacto: los únicos que el agente puede mostrar o tocar."""
     if kapso.is_bsuid(contact.phone):
-        # Si WhatsApp oculta su número, el pedido lleva el celular que él dio
-        # (domicilios) o el propio BSUID (para recoger)
-        orders = Order.objects.filter(customer_phone=contact.phone)
-        digits = normalize_phone(contact.contact_phone)[-10:]
-        if digits:
-            orders = orders | Order.objects.filter(customer_phone__endswith=digits)
-        return orders
+        # Si WhatsApp oculta su número, sus pedidos son los que llevan su BSUID
+        # (para recoger) y los que se crearon desde este chat. NUNCA los del
+        # celular que dio: lo escribe él y nadie verifica que sea suyo. Dando
+        # el de otra persona, Frosty le mostraba los pedidos de esa persona y
+        # le dejaba cambiarlos o cancelarlos.
+        return Order.objects.filter(
+            Q(customer_phone=contact.phone) | Q(pk__in=contact.orders.values("pk"))
+        )
     digits = normalize_phone(contact.phone)[-10:]
     if not digits:
         return Order.objects.none()
@@ -1242,6 +1244,9 @@ def build_tools(contact, turn=None):
                     )
             order.calculate_totals()
             order.save()
+            # El vínculo con el chat es lo que le deja volver a consultarlo,
+            # cambiarlo o cancelarlo (ver _customer_orders)
+            contact.orders.add(order)
 
         # Hizo su pedido (a domicilio o para recoger): ya no se quedó esperando
         # nada, así que si los domicilios vuelven no hay que avisarle de ellos
