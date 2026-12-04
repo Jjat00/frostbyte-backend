@@ -223,6 +223,14 @@ def build_prompt():
     )
 
 
+def _bloquear_insumos(ids):
+    """Bloquea las filas de esos insumos hasta el final de la transacción, en
+    orden de id para que dos transacciones no se bloqueen en cruz."""
+    ids = sorted(set(ids))
+    if ids:
+        list(RawMaterial.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
+
+
 def _costo_tras_anular(insumo, entrada, precio):
     """(costo, proveedor) que le queda al insumo al anular `entrada`, o None
     para no tocarlo.
@@ -405,7 +413,7 @@ def build_bookkeeping_tools(contact):
                 contact=contact,
                 kind=BookkeepingEntry.Kind.EXPENSE,
                 expense=gasto,
-                summary=f"{descripcion} ({cat.name})",
+                summary=f"{descripcion} ({cat.name})"[:500],
                 total=valor,
             )
         logger.info("Gasto %s anotado por WhatsApp desde %s", gasto.expense_number, contact.phone)
@@ -575,6 +583,10 @@ def build_bookkeeping_tools(contact):
         # que anular devuelva el precio anterior y no deje vivo uno equivocado.
         previos = {}
         with transaction.atomic():
+            # Todos los insumos se bloquean de una y en orden de id: dos compras
+            # a la vez con los mismos insumos en distinto orden se esperarían
+            # una a la otra para siempre y PostgreSQL abortaría una.
+            _bloquear_insumos(insumo.pk for insumo, *_ in lineas if insumo is not None)
             for insumo, nombre, unidad, cantidad, unitario, prov in lineas:
                 if insumo is None:
                     insumo, _ = RawMaterial.objects.get_or_create(
@@ -603,7 +615,7 @@ def build_bookkeeping_tools(contact):
                 # Fila bloqueada hasta el final de la transacción: si el mismo
                 # insumo viene en dos renglones, o otro número anota a la vez,
                 # cada suma va sobre el stock que dejó la anterior.
-                insumo = RawMaterial.objects.select_for_update().select_related(
+                insumo = RawMaterial.objects.select_for_update(of=("self",)).select_related(
                     "unit", "business"
                 ).get(pk=insumo.pk)
                 previos.setdefault(orden.pk, {}).setdefault(
@@ -727,6 +739,7 @@ def build_bookkeeping_tools(contact):
                 precios = {}
                 for fila in orden.items.filter(is_purchased=True).order_by("pk"):
                     precios[fila.raw_material_id] = fila.actual_unit_price
+                _bloquear_insumos(precios)
                 for insumo_id, precio in precios.items():
                     insumo = RawMaterial.objects.select_for_update().get(pk=insumo_id)
                     vigente = _costo_tras_anular(insumo, entrada, precio)

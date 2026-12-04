@@ -175,6 +175,10 @@ class GastoTests(ContabilidadBase):
                 self.assertIn(esperado, self._gasto(**kwargs))
         self.assertFalse(OperationalExpense.objects.exists())
 
+    def test_una_descripcion_larga_no_tumba_el_gasto(self):
+        self._gasto(descripcion="x" * 500)
+        self.assertEqual(len(BookkeepingEntry.objects.get().summary), 500)
+
     def test_una_fecha_vieja_pide_confirmacion(self):
         vieja = (timezone.localdate() - timedelta(days=90)).isoformat()
         self.assertIn("confírmala", self._gasto(fecha=vieja))
