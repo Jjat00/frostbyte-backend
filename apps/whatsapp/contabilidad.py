@@ -260,6 +260,10 @@ def _costo_tras_anular(insumo, entrada, precio):
                     kind=BookkeepingEntry.Kind.PURCHASE,
                     purchase_order__status=PurchaseOrder.Status.CANCELLED,
                     created_at__lt=limite,
+                    # Solo si seguía en pie cuando se tomó la foto: si ya se
+                    # había anulado antes, la foto ya no la incluye y lo que
+                    # guardó es un valor vigente (quizá un ajuste a mano).
+                    cancelled_at__gt=limite,
                 )
                 .exclude(pk=entrada.pk)
                 .order_by("-created_at", "-pk")

@@ -397,6 +397,13 @@ class AnularTests(ContabilidadBase):
         b = self._comprar_vino(60000)
         self.assertEqual(self._anular_ultimas(b), Decimal("50000"))
 
+    def test_un_ajuste_a_mano_al_mismo_precio_de_una_anulada_se_conserva(self):
+        a = self._comprar_vino(120000)
+        self._anular_ultimas(a)
+        RawMaterial.objects.filter(pk=self.vino_gato.pk).update(cost_per_unit=Decimal("120000"))
+        b = self._comprar_vino(38000)
+        self.assertEqual(self._anular_ultimas(b), Decimal("120000"))
+
     def test_un_ajuste_a_mano_despues_de_la_compra_no_se_pisa(self):
         a = self._comprar_vino(120000)
         RawMaterial.objects.filter(pk=self.vino_gato.pk).update(cost_per_unit=Decimal("50000"))
