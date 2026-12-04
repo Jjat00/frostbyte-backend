@@ -200,8 +200,10 @@ class WorkerAgrupadoTests(TransactionTestCase):
             arrived.set()
             self.receive("perdón, para 2", 2)
 
-        self.discard.side_effect = lambda contact, ids, previous=None, after=None, corte=None: (
-            self.discarded.append((previous, after))
+        self.discard.side_effect = (
+            lambda contact, ids, previous=None, after=None, corte=None, rol=None: (
+                self.discarded.append((previous, after))
+            )
         )
         with patch(
             "apps.whatsapp.agent.run_turn",
@@ -2744,17 +2746,27 @@ class ModoDuenoTests(TestCase):
         self.assertTrue(propias <= set(self._tools(self.owner)))
         self.assertFalse(propias & set(self._tools(self.cliente)))
 
-    def test_el_dueno_conserva_todas_las_tools_del_cliente(self):
-        """Le sirve para probar en real: sus pedidos son pedidos."""
+    def test_el_dueno_pide_como_cliente_con_todas_las_tools_del_cliente(self):
+        """Le sirve para probar en real: sus pedidos son pedidos. Los toma
+        Frosty Clientes; Frosty Equipo solo le pasa el mensaje."""
+        from .roles import CLIENTE
+
+        equipo = self._tools(self.owner)
+        self.assertIn("pedir_como_cliente", equipo)
+        self.assertNotIn("crear_pedido", equipo)
+        como_cliente = {t.name for t in build_tools(self.owner, self.turn, CLIENTE)}
         for name in ("crear_pedido", "cotizar_pedido", "consultar_menu", "verificar_cobertura"):
-            self.assertIn(name, self._tools(self.owner))
+            self.assertIn(name, como_cliente)
+        self.assertIn("volver_al_equipo", como_cliente)
+        self.assertNotIn("guardar_sticker", como_cliente)
 
     def test_el_prompt_del_dueno_solo_sale_para_el(self):
         suyo = build_system_prompt(self.owner, self.turn)
         ajeno = build_system_prompt(self.cliente, self.turn)
-        self.assertIn("DUEÑO de Frostbyte", suyo)
-        self.assertIn("pedidos DE VERDAD", suyo, "debe seguir tomándole pedidos")
-        self.assertNotIn("DUEÑO de Frostbyte", ajeno)
+        self.assertIn("ES EL DUEÑO", suyo)
+        self.assertIn("pedir_como_cliente", suyo, "debe saber pasarle los pedidos a clientes")
+        self.assertNotIn("ES EL DUEÑO", ajeno)
+        self.assertNotIn("pedir_como_cliente", ajeno)
         self.assertNotIn("{", suyo, "quedó un placeholder sin reemplazar")
 
     def test_sin_numeros_configurados_no_hay_dueno(self):

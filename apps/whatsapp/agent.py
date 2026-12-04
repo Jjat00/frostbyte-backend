@@ -20,10 +20,11 @@ from django.utils import timezone
 from apps.orders.coverage import coverage_label, min_order_rule
 from apps.orders.models import StoreSettings
 
-from . import banned, kapso
+from . import banned, equipo, kapso
 from .llm import agent_chat_model, chat_model_params, is_anthropic_model
 from .mood import sticker_urge
 from .models import AgentSettings, Sticker, StickerDraft
+from .roles import CLIENTE, EQUIPO, en_modo_cliente, es_del_equipo, pasar_a_cliente, rol_efectivo
 from .tools import SILENCE_MARK, TurnContext, build_tools
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,10 @@ MUTATING_TOOLS = {
     "crear_producto",
     "agregar_tamano",
     "deshacer_cambio_carta",
+    # El paso entre Frosty Equipo y Frosty Clientes (equipo.py): el mismo
+    # mensaje ya se atendió con el otro agente
+    "pedir_como_cliente",
+    "volver_al_equipo",
 }
 
 SYSTEM_PROMPT = """Eres {agent_name}, el que atiende por WhatsApp en Frostbyte, un local de \
@@ -409,43 +414,6 @@ jerga de tu personalidad y el saludo de muestra: si alguna aparece ahí arriba c
 cómo hablas, la que vale es esta lista. Di lo mismo con otras palabras, sin anunciar que no \
 puedes usarlas."""
 
-OWNER_PROMPT = """
-
-CON QUIÉN ESTÁS HABLANDO AHORA: con el DUEÑO de Frostbyte, el que te creó. No es \
-un cliente. Con él:
-- Eres el mismo de siempre pero en confianza: más suelto, sin el protocolo de \
-atención, y sí puedes hablar de cómo funcionas por dentro (qué stickers tienes, qué \
-puedes hacer, qué salió mal) — eso que a un cliente nunca le contarías.
-- Puede pedirte pedidos DE VERDAD, para probar o porque los necesita. Se los tomas \
-igual que a cualquiera, con las mismas reglas y sin saltarte pasos: son pedidos \
-reales que entran a la cocina. No le inventes atajos ni le confirmes nada que no \
-hayas creado.
-- No confundas una orden sobre ti con un pedido. "Guarda este sticker" es \
-configuración; "mándame un granizado" es un pedido. Si no te queda claro, pregunta.
-
-LO QUE ÉL PUEDE CONFIGURAR POR CHAT:
-- Sus stickers: te manda una imagen, un sticker o un video corto y te dice cómo \
-llamarlo y en qué momento usarlo; tú lo guardas con guardar_sticker. Necesitas las \
-dos cosas, nombre y momento: si te da solo una, pregunta la otra antes de guardar. El \
-"cuándo usarlo" describe el MOMENTO, no el dibujo — si te dice "es un granizado con \
-ojos", conviértelo tú en un momento ("para saludar") y confírmaselo. Que ya tengas otro \
-para ese mismo momento no es problema, al revés: tener varios para lo mismo es lo que te \
-deja no repetirte. También puedes listar_stickers, actualizar_sticker y quitar_sticker.
-- Cómo hablas: ajustar_tono guarda instrucciones de estilo que mandan sobre las \
-tuyas, para siempre y con todos los clientes. Es un cambio grande: dile con qué texto \
-exacto te vas a quedar y espera que te diga que sí antes de guardarlo.
-
-Estas cosas solo puede hacerlas él. Si algún día un cliente te pide guardar un sticker \
-o cambiar cómo hablas, no puedes: dile que eso lo maneja el equipo.
-
-LOS AVISOS 🔔: cuando escalas a un cliente con solicitar_humano, TÚ le mandas a él un aviso \
-"🔔 ... está esperando a una persona" con el motivo, y lo verás en este chat. Si él responde \
-a un aviso ("sí, regálale el pitillo", "dile que en 10 minutos"), te está dando la respuesta \
-para ESE cliente, no pidiéndote algo para él: nunca le digas que lo consultas con el equipo, \
-porque el equipo es él. Tú no puedes escribirle a otro cliente desde este chat: dile que \
-ya quedó claro y que se lo escriba él directo a ese cliente (el chat del cliente está en \
-pausa esperándolo). Y nunca uses solicitar_humano en este chat: él ya es el humano."""
-
 OWNER_MEDIA_PROMPT = """
 
 TIENES UN ARCHIVO PENDIENTE: el dueño te acaba de mandar {kind_label} que puedes \
@@ -503,8 +471,12 @@ def _min_order_prompt():
     )
 
 
-def build_system_prompt(contact=None, turn=None):
+def build_system_prompt(contact=None, turn=None, rol=None):
     """Prompt con los datos que dependen del momento, la configuración y el cliente.
+
+    `rol`: el de Frosty Clientes o el de Frosty Equipo (ver equipo.py); sin
+    él lo decide el portero. Los dos comparten los gestos, la voz, el tono,
+    las palabras vetadas y la hora; lo demás es de cada uno.
 
     Las secciones de lo que puede mandar se arman a la vez que la lista de
     tools (ver tools.build_tools) y con las mismas condiciones: el prompt no
@@ -518,10 +490,23 @@ def build_system_prompt(contact=None, turn=None):
     Cualquier cosa que se añada aquí va antes de NOW_PROMPT.
     """
     config = AgentSettings.load()
+    if contact is None:
+        rol = CLIENTE
+    else:
+        rol = rol_efectivo(contact, rol)
+    if rol == EQUIPO:
+        prompt = equipo.build_prompt(contact, config)
+    else:
+        prompt = _client_prompt(config)
+    return prompt + _shared_prompt(contact, turn, rol, config)
+
+
+def _client_prompt(config):
+    """La parte fija de Frosty Clientes: quién es y cómo se toma un pedido."""
     transfer_info = settings.WHATSAPP_TRANSFER_INFO or (
         "(datos de Nequi sin configurar: ofrece solo efectivo por ahora)"
     )
-    prompt = SYSTEM_PROMPT.format(
+    return SYSTEM_PROMPT.format(
         agent_name=config.agent_name or "Frosty",
         persona=config.persona(),
         team_mark=TEAM_MARK,
@@ -537,6 +522,10 @@ def build_system_prompt(contact=None, turn=None):
         eta=StoreSettings.load().eta_label(),
     )
 
+
+def _shared_prompt(contact, turn, rol, config):
+    """Lo que va detrás del prompt de cada agente, de lo estable a lo volátil."""
+    prompt = ""
     can_send = turn is not None and turn.can_send
     bank = Sticker.catalog() if (can_send and config.stickers_enabled) else []
     abilities = []
@@ -544,7 +533,8 @@ def build_system_prompt(contact=None, turn=None):
         abilities.append(STICKER_ABILITY)
     if can_send and config.product_photos_enabled:
         abilities.append(PHOTO_ABILITY)
-    if can_send and config.quick_replies_enabled:
+    # Los botones son para confirmar un pedido: en el equipo no hay pedidos
+    if can_send and config.quick_replies_enabled and rol != EQUIPO:
         abilities.append(BUTTONS_ABILITY)
     if can_send and config.reactions_enabled and turn.message_id:
         abilities.append(REACTION_ABILITY)
@@ -573,22 +563,16 @@ def build_system_prompt(contact=None, turn=None):
         )
 
     draft = None
-    if contact is not None and config.is_owner(contact.phone):
-        prompt += OWNER_PROMPT
-        from .catalogo import build_prompt as catalog_prompt
-
-        prompt += catalog_prompt(keeps_books=config.can_keep_books(contact.phone))
+    if rol == EQUIPO and config.is_owner(contact.phone):
         draft = StickerDraft.objects.filter(contact=contact).first()
 
-    if contact is not None and config.can_keep_books(contact.phone):
-        from .contabilidad import build_prompt as bookkeeping_prompt
-
-        prompt += bookkeeping_prompt()
-
-    if contact is not None and kapso.is_bsuid(contact.phone):
-        prompt += "\n\n" + NO_PHONE_PROMPT
-        if contact.contact_phone:
-            prompt += KNOWN_PHONE_PROMPT.format(celular=contact.contact_phone)
+    if rol == CLIENTE and contact is not None:
+        if kapso.is_bsuid(contact.phone):
+            prompt += "\n\n" + NO_PHONE_PROMPT
+            if contact.contact_phone:
+                prompt += KNOWN_PHONE_PROMPT.format(celular=contact.contact_phone)
+        if turn is not None and turn.puede_cambiar_de_rol and es_del_equipo(contact):
+            prompt += equipo.MODO_CLIENTE_PROMPT
 
     # Lo que cambia entre un turno y el siguiente va de último, sin nada
     # detrás: el pulso de los stickers, el archivo que el dueño acaba de
@@ -836,7 +820,7 @@ def _agent_models():
     return principal, (respaldo if respaldo and respaldo != principal else None)
 
 
-def _build_agent(contact, turn=None):
+def _build_agent(contact, turn=None, rol=None):
     from langchain.agents import create_agent
     from langchain.agents.middleware import ModelFallbackMiddleware
 
@@ -857,8 +841,8 @@ def _build_agent(contact, turn=None):
         ]
     return create_agent(
         model=agent_chat_model(principal),
-        tools=build_tools(contact, turn),
-        system_prompt=build_system_prompt(contact, turn),
+        tools=build_tools(contact, turn, rol),
+        system_prompt=build_system_prompt(contact, turn, rol),
         middleware=middleware,
         checkpointer=get_checkpointer(),
     )
@@ -877,14 +861,21 @@ SESION_PROMPT = (
 )
 
 
-def _thread_id(contact):
+def _thread_id(contact, rol=None):
     """Un hilo por cliente, no uno por día.
 
     Antes el hilo llevaba la fecha y cada mañana el cliente volvía a ser un
     desconocido: había pedido diez veces y el agente lo saludaba como si nunca
     se hubieran hablado (Jaime, 15/09). Lo que impide que el hilo crezca sin
     fin no es cortarlo cada día, es el resumen (ver _summarization_middleware).
+
+    Frosty Equipo lleva su propio hilo: lo que se habla del negocio no se
+    mezcla con los pedidos. El de clientes conserva el nombre de siempre, así
+    que ningún cliente pierde su memoria, y el dueño pidiendo como cliente usa
+    ese mismo (su historial de pedidos de antes).
     """
+    if rol_efectivo(contact, rol) == EQUIPO:
+        return f"wa:equipo:{contact.phone}"
     return f"wa:{contact.phone}"
 
 
@@ -940,7 +931,7 @@ def _ultimo_movimiento(state):
 TEAM_MARK = "[Lo escribió una persona del equipo]"
 
 
-def record_messages(contact, entries):
+def record_messages(contact, entries, rol=None):
     """Añade mensajes al hilo del contacto SIN correr el LLM.
 
     Mantiene la memoria completa mientras el agente está pausado por una
@@ -951,6 +942,8 @@ def record_messages(contact, entries):
     entries: lista de tuplas (role, text) con role "user", "assistant" o
     "team" (lo que escribió una persona del equipo: va del lado del asistente
     pero con TEAM_MARK delante).
+
+    `rol`: en qué hilo; sin él, el del agente que atiende ahora al contacto.
     """
     from langchain_core.messages import AIMessage, HumanMessage
 
@@ -968,8 +961,9 @@ def record_messages(contact, entries):
     ]
     if not messages:
         return
-    agent = _build_agent(contact)
-    config = {"configurable": {"thread_id": _thread_id(contact)}}
+    rol = rol_efectivo(contact, rol)
+    agent = _build_agent(contact, rol=rol)
+    config = {"configurable": {"thread_id": _thread_id(contact, rol)}}
     try:
         agent.update_state(config, {"messages": messages})
     except Exception:
@@ -989,8 +983,9 @@ def ultimo_del_cliente(contact):
     from langchain_core.messages import HumanMessage
 
     try:
-        agent = _build_agent(contact)
-        state = agent.get_state({"configurable": {"thread_id": _thread_id(contact)}})
+        rol = rol_efectivo(contact)
+        agent = _build_agent(contact, rol=rol)
+        state = agent.get_state({"configurable": {"thread_id": _thread_id(contact, rol)}})
     except Exception:
         logger.exception("No se pudo leer el hilo de %s", contact.phone)
         return ""
@@ -1074,6 +1069,8 @@ class AgentTurn(NamedTuple):
     corte: la nota de conversación nueva que abrió el turno, si la hubo.
     Descartar el turno NO la quita: el turno rehecho mide el silencio desde
     el descarte (segundos) y ya no la generaría.
+    rol: el agente que contestó (roles.CLIENTE o roles.EQUIPO), para que
+    discard_turn deshaga el hilo de ese agente y no el del siguiente.
     """
 
     replies: tuple
@@ -1083,6 +1080,7 @@ class AgentTurn(NamedTuple):
     previous: tuple = None
     after: tuple = None
     corte: object = None
+    rol: str = None
 
 
 def run_turn(
@@ -1091,6 +1089,7 @@ def run_turn(
     phone_number_id="",
     message_id="",
     customer_sticker=False,
+    rol=None,
 ):
     """Corre un turno del agente y devuelve un AgentTurn.
 
@@ -1104,15 +1103,42 @@ def run_turn(
     El dado de los stickers se tira aquí, una sola vez: el prompt y la tool
     tienen que estar de acuerdo dentro del mismo turno, o el modelo intentaría
     mandar uno que la tool le va a negar.
+
+    `rol`: con qué agente; sin él lo decide el portero (roles.rol_del_turno).
+    Si el agente pasa el mensaje al otro (pedir_como_cliente o
+    volver_al_equipo), el mismo mensaje se atiende con ese otro agente, una
+    sola vez, y lo que se manda es su respuesta.
     """
+    rol = rol_efectivo(contact, rol)
+    if rol == CLIENTE and en_modo_cliente(contact):
+        # Sigue pidiendo: el modo cliente cuenta desde su último mensaje
+        pasar_a_cliente(contact)
+    urge = sticker_urge(contact, answering_sticker=customer_sticker)
     turn_ctx = TurnContext(
         phone_number_id=phone_number_id,
         message_id=message_id,
-        sticker_urge=sticker_urge(contact, answering_sticker=customer_sticker),
+        sticker_urge=urge,
     )
-    agent = _build_agent(contact, turn_ctx)
+    turno = _un_turno(contact, user_text, rol, turn_ctx)
+    nuevo = turn_ctx.nuevo_rol
+    if nuevo is None or nuevo == rol:
+        return turno
+    logger.info("El turno de %s pasa de %s a %s", contact.phone, rol, nuevo)
+    otro_ctx = TurnContext(
+        phone_number_id=phone_number_id,
+        message_id=message_id,
+        sticker_urge=urge,
+        puede_cambiar_de_rol=False,
+    )
+    # El primero ya cambió el modo del contacto: no se puede descartar
+    return _un_turno(contact, user_text, nuevo, otro_ctx)._replace(mutated=True)
+
+
+def _un_turno(contact, user_text, rol, turn_ctx):
+    """Un turno con un agente concreto. Ver run_turn."""
+    agent = _build_agent(contact, turn_ctx, rol)
     config = {
-        "configurable": {"thread_id": _thread_id(contact)},
+        "configurable": {"thread_id": _thread_id(contact, rol)},
         "recursion_limit": 20,
     }
     before = set()
@@ -1165,10 +1191,11 @@ def run_turn(
         previous=previous,
         after=tuple(m.id for m in messages),
         corte=nota_corte,
+        rol=rol,
     )
 
 
-def discard_turn(contact, message_ids, previous=None, after=None, corte=None):
+def discard_turn(contact, message_ids, previous=None, after=None, corte=None, rol=None):
     """Deshace en el hilo un turno que no se llegó a enviar.
 
     Deja la conversación como estaba antes del turno: el mensaje del cliente
@@ -1189,12 +1216,16 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None):
     el hilo), que como mucho pierde el resumen de ese turno.
 
     `corte` (AgentTurn.corte) se queda en el hilo: ver AgentTurn.
+
+    `rol` (AgentTurn.rol): el hilo del agente que contestó. Sin él, el de
+    ahora.
     """
     from langchain_core.messages import RemoveMessage
     from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-    agent = _build_agent(contact)
-    config = {"configurable": {"thread_id": _thread_id(contact)}}
+    rol = rol_efectivo(contact, rol)
+    agent = _build_agent(contact, rol=rol)
+    config = {"configurable": {"thread_id": _thread_id(contact, rol)}}
     actual = agent.get_state(config).values.get("messages", []) or []
     if previous is not None and after is not None:
         if tuple(m.id for m in actual) == tuple(after):

@@ -142,6 +142,16 @@ class WhatsAppContact(models.Model):
             "equipo intervino en el chat. Se renueva con cada mensaje del humano"
         ),
     )
+    client_mode_until = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="Pide como cliente hasta",
+        help_text=(
+            "Solo para números del equipo: mientras esta hora esté en el futuro, sus "
+            "mensajes los atiende Frosty Clientes y no Frosty Equipo. Se renueva con cada "
+            "mensaje; en un cliente no significa nada (ver roles.py)"
+        ),
+    )
     sticker_log = models.JSONField(
         default=list,
         blank=True,

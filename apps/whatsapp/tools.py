@@ -34,7 +34,7 @@ from . import kapso
 from . import missing
 from . import stickers as stickers_media
 from .models import AgentSettings, Sticker, StickerDraft, WhatsAppContact
-from .roles import custodiar, es_dueno, puede_anotar
+from .roles import EQUIPO, custodiar, es_del_equipo, es_dueno, puede_anotar, rol_efectivo
 
 logger = logging.getLogger(__name__)
 
@@ -487,7 +487,8 @@ def _aviso_al_hilo_del_dueno(numero, aviso):
             logger.warning("Hilo del dueño %s ocupado: el aviso no quedó en su hilo", numero)
             return
         try:
-            record_messages(dueno, [("assistant", aviso)])
+            # En el hilo de Frosty Equipo, que es el que le contesta los avisos
+            record_messages(dueno, [("assistant", aviso)], rol=EQUIPO)
         finally:
             lock.release()
     except Exception:
@@ -551,31 +552,45 @@ class TurnContext:
     `sticker_urge`: si este turno puede llevar sticker (ver mood.py). Se tira
     una vez y lo leen los dos lados, el prompt y la tool. En None —pruebas por
     shell— no hay dado y la tool manda lo que le pidan.
+    `nuevo_rol`: una tool pidió pasar el mensaje al otro agente (ver equipo.py).
     `sticker`: el que el modelo eligió, esperando a que salga el texto. No se
     manda dentro de la tool a propósito: una persona escribe y REMATA con el
     sticker, y el modelo solo escribe su mensaje después de llamar a las tools.
     Mandándolo en el momento llegaba siempre delante, que es justo al revés.
     """
 
-    def __init__(self, phone_number_id="", message_id="", sticker_urge=None):
+    def __init__(
+        self, phone_number_id="", message_id="", sticker_urge=None, puede_cambiar_de_rol=True
+    ):
         self.phone_number_id = phone_number_id
         self.message_id = message_id
         self.posted = False
         self.sticker_urge = sticker_urge
         self.sticker = None
+        # El paso entre Frosty Equipo y Frosty Clientes (ver equipo.py): la
+        # tool lo pide aquí y run_turn atiende el mismo mensaje con el otro
+        # agente. El segundo turno ya no puede volver a cambiar.
+        self.puede_cambiar_de_rol = puede_cambiar_de_rol
+        self.nuevo_rol = None
 
     @property
     def can_send(self):
         return bool(self.phone_number_id)
 
 
-def build_tools(contact, turn=None):
+def build_tools(contact, turn=None, rol=None):
     """Construye las tools ligadas a un WhatsAppContact concreto.
 
     `turn` es el TurnContext del turno en curso; sin él (pruebas por shell) las
     tools que mandan cosas al chat no se le ofrecen al modelo.
+
+    `rol`: con qué agente habla (roles.CLIENTE o roles.EQUIPO); sin él lo
+    decide el portero. Las de clientes no llevan nada del equipo aunque quien
+    escriba sea el dueño pidiendo como cliente: lo del equipo solo existe en
+    Frosty Equipo (ver equipo.py).
     """
     config = AgentSettings.load()
+    rol = rol_efectivo(contact, rol)
 
     def _falta_para_minimo(subtotal):
         """Aviso para el modelo si el domicilio no llega al pedido mínimo, o "".
@@ -1942,15 +1957,28 @@ def build_tools(contact, turn=None):
             tools.append(enviar_botones)
         if config.reactions_enabled and turn.message_id:
             tools.append(reaccionar)
-    # El dueño configura al agente y la carta por chat: cómo habla, qué manda y
-    # qué se vende a qué precio. Sus pedidos y su plata se siguen gestionando
-    # con las mismas tools que para cualquier cliente.
+    if rol != EQUIPO:
+        # Alguien del equipo pidiendo como cliente: lo único que trae del
+        # equipo es la puerta de vuelta, que además se custodia sola
+        if turn is not None and turn.puede_cambiar_de_rol and es_del_equipo(contact):
+            from .equipo import volver_al_equipo_tool
+
+            tools.append(volver_al_equipo_tool(contact, turn))
+        return tools
+
+    # Frosty Equipo: el dueño configura al agente y la carta por chat (cómo
+    # habla, qué manda y qué se vende a qué precio), y quien lleva las cuentas
+    # anota gastos y compras. Cada tool vuelve a mirar el número al llamarla
+    # (ver roles.custodiar). Para pedir algo, pedir_como_cliente lo pasa a
+    # Frosty Clientes.
+    from .equipo import build_team_tools
+
+    propias = []
     if config.is_owner(contact.phone):
         # La carta: estados, precios, nombres, fotos y productos nuevos
         from .catalogo import build_catalog_tools
 
-        # Cada una vuelve a mirar el número al llamarla (ver roles.custodiar)
-        tools += custodiar(
+        propias += custodiar(
             [
                 guardar_sticker,
                 listar_stickers,
@@ -1967,5 +1995,5 @@ def build_tools(contact, turn=None):
     if config.can_keep_books(contact.phone):
         from .contabilidad import build_bookkeeping_tools
 
-        tools += custodiar(build_bookkeeping_tools(contact), contact, puede_anotar)
-    return tools
+        propias += custodiar(build_bookkeeping_tools(contact), contact, puede_anotar)
+    return build_team_tools(contact, turn, tools, propias)

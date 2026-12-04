@@ -4,14 +4,20 @@ Invariantes de seguridad: un cliente nunca tiene en las manos una tool del
 equipo, y si por un error futuro la tuviera, la tool se niega sola.
 """
 
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.business.models import Business
 from apps.expenses.models import ExpenseCategory, OperationalExpense
 from apps.products.models import Category, Product, ProductVariant
 
+from .agent import AgentTurn, _thread_id, build_system_prompt, run_turn
 from .models import AgentSettings, WhatsAppContact
-from .roles import NEGADO
+from .roles import CLIENTE as CLIENTE_ROL
+from .roles import EQUIPO, NEGADO, pasar_a_cliente, rol_del_turno, rol_efectivo
 from .tools import TurnContext, build_tools
 
 JAIME = "573164277879"
@@ -67,8 +73,8 @@ class RolesBase(TestCase):
         # Un cliente con el número oculto que además dio el celular del dueño
         self.oculto = WhatsAppContact.objects.create(phone=OCULTO, contact_phone=JAIME)
 
-    def _nombres(self, contact, turn=None):
-        return {t.name for t in build_tools(contact, turn)}
+    def _nombres(self, contact, turn=None, rol=None):
+        return {t.name for t in build_tools(contact, turn, rol)}
 
     def _del_equipo(self):
         """Lo que tiene el equipo y no tiene un cliente, con y sin turno."""
@@ -156,3 +162,164 @@ class CadaToolDelEquipoVuelveAMirarElNumeroTests(RolesBase):
             {"descripcion": "internet", "monto": 40000, "categoria": "utilities"}
         )
         self.assertEqual(salida, NEGADO)
+
+
+class PorteroTests(RolesBase):
+    """Con qué agente habla cada número (roles.rol_del_turno)."""
+
+    def test_cada_numero_va_a_su_agente(self):
+        self.assertEqual(rol_del_turno(self.cliente), CLIENTE_ROL)
+        self.assertEqual(rol_del_turno(self.oculto), CLIENTE_ROL)
+        self.assertEqual(rol_del_turno(self.jaime), EQUIPO)
+        self.assertEqual(rol_del_turno(self.socio), EQUIPO)
+        self.assertEqual(rol_del_turno(self.empleada), EQUIPO)
+
+    def test_el_equipo_en_modo_cliente_va_a_clientes_hasta_que_caduca(self):
+        self.jaime.client_mode_until = timezone.now() + timedelta(minutes=5)
+        self.assertEqual(rol_del_turno(self.jaime), CLIENTE_ROL)
+        self.jaime.client_mode_until = timezone.now() - timedelta(minutes=5)
+        self.assertEqual(rol_del_turno(self.jaime), EQUIPO)
+
+    def test_un_cliente_nunca_llega_al_equipo(self):
+        """Ni con el modo guardado, ni pidiéndolo quien llama."""
+        self.cliente.client_mode_until = timezone.now() - timedelta(minutes=5)
+        self.assertEqual(rol_del_turno(self.cliente), CLIENTE_ROL)
+        for contact in (self.cliente, self.oculto):
+            self.assertEqual(rol_efectivo(contact, EQUIPO), CLIENTE_ROL)
+            self.assertFalse(
+                {"cambiar_precio", "anotar_gasto", "pedir_como_cliente"}
+                & self._nombres(contact, rol=EQUIPO)
+            )
+            self.assertNotIn("ES EL DUEÑO", build_system_prompt(contact, rol=EQUIPO))
+            self.assertEqual(_thread_id(contact, EQUIPO), f"wa:{contact.phone}")
+
+    def test_pasar_a_cliente_no_le_hace_nada_a_un_cliente(self):
+        pasar_a_cliente(self.cliente)
+        self.cliente.refresh_from_db()
+        self.assertIsNone(self.cliente.client_mode_until)
+
+    def test_cada_agente_tiene_su_hilo(self):
+        """Los clientes conservan el hilo de siempre; el equipo estrena uno."""
+        self.assertEqual(_thread_id(self.cliente), f"wa:{CLIENTE}")
+        self.assertEqual(_thread_id(self.jaime), f"wa:equipo:{JAIME}")
+        self.assertEqual(_thread_id(self.jaime, CLIENTE_ROL), f"wa:{JAIME}")
+        pasar_a_cliente(self.jaime)
+        self.assertEqual(_thread_id(self.jaime), f"wa:{JAIME}")
+
+
+class CadaAgenteTieneLoSuyoTests(RolesBase):
+    def setUp(self):
+        super().setUp()
+        self.turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
+
+    def test_el_equipo_no_toma_pedidos(self):
+        nombres = self._nombres(self.jaime, self.turn)
+        for nombre in ("crear_pedido", "cotizar_pedido", "cancelar_pedido", "enviar_botones",
+                       "consultar_estado_tienda", "solicitar_humano"):
+            self.assertNotIn(nombre, nombres)
+        for nombre in ("pedir_como_cliente", "buscar_producto", "cambiar_precio", "anotar_gasto"):
+            self.assertIn(nombre, nombres)
+
+    def test_el_prompt_del_equipo_no_lleva_las_reglas_de_venta(self):
+        equipo = build_system_prompt(self.jaime, self.turn)
+        self.assertNotIn("REGLAS DE ORO", equipo)
+        self.assertNotIn("CANCELAR\" ES PAGAR", equipo)
+        self.assertIn("LA CARTA POR CHAT", equipo)
+        self.assertIn("ANOTAR GASTOS", equipo)
+        self.assertNotIn("{", equipo.replace("{}", ""), "quedó un placeholder")
+        cliente = build_system_prompt(self.cliente, self.turn)
+        self.assertIn("REGLAS DE ORO", cliente)
+        for marca in ("ES EL DUEÑO", "LA CARTA POR CHAT", "ANOTAR GASTOS", "DEL EQUIPO de Frostbyte"):
+            self.assertNotIn(marca, cliente)
+
+    def test_quien_solo_anota_gastos_no_ve_la_carta(self):
+        prompt = build_system_prompt(self.empleada, self.turn)
+        self.assertIn("ANOTAR GASTOS", prompt)
+        self.assertNotIn("LA CARTA POR CHAT", prompt)
+        self.assertNotIn("ES EL DUEÑO", prompt)
+
+    def test_el_dueno_como_cliente_tiene_lo_de_un_cliente_y_la_puerta_de_vuelta(self):
+        nombres = self._nombres(self.jaime, self.turn, rol=CLIENTE_ROL)
+        self.assertEqual(
+            nombres - {"volver_al_equipo"},
+            self._nombres(self.cliente, self.turn),
+        )
+        self.assertIn("volver_al_equipo", nombres)
+        prompt = build_system_prompt(self.jaime, self.turn, CLIENTE_ROL)
+        self.assertIn("DEL EQUIPO de Frostbyte", prompt)
+        self.assertNotIn("LA CARTA POR CHAT", prompt)
+
+    def test_un_cliente_no_tiene_la_puerta_al_equipo(self):
+        self.assertNotIn("volver_al_equipo", self._nombres(self.cliente, self.turn))
+        self.assertNotIn("volver_al_equipo", self._nombres(self.oculto, self.turn))
+
+
+class PasarDeUnAgenteAlOtroTests(RolesBase):
+    def test_pedir_como_cliente_cambia_el_modo_y_avisa_al_turno(self):
+        turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
+        tools = {t.name: t for t in build_tools(self.jaime, turn)}
+        tools["pedir_como_cliente"].invoke({})
+        self.assertEqual(turn.nuevo_rol, CLIENTE_ROL)
+        self.jaime.refresh_from_db()
+        self.assertEqual(rol_del_turno(self.jaime), CLIENTE_ROL)
+
+        turn = TurnContext(phone_number_id="pn1", message_id="wamid.2")
+        tools = {t.name: t for t in build_tools(self.jaime, turn)}
+        tools["volver_al_equipo"].invoke({})
+        self.assertEqual(turn.nuevo_rol, EQUIPO)
+        self.jaime.refresh_from_db()
+        self.assertEqual(rol_del_turno(self.jaime), EQUIPO)
+
+    def test_la_puerta_de_vuelta_se_niega_sin_permiso(self):
+        pasar_a_cliente(self.jaime)
+        turn = TurnContext(phone_number_id="pn1", message_id="wamid.1")
+        volver = {t.name: t for t in build_tools(self.jaime, turn)}["volver_al_equipo"]
+        config = AgentSettings.load()
+        config.owner_phones = ""
+        config.bookkeeping_phones = ""
+        config.save()
+        self.assertEqual(volver.invoke({}), NEGADO)
+        self.assertIsNone(turn.nuevo_rol)
+
+    def _turno(self, rol, ids=("m1",)):
+        return AgentTurn(replies=(f"habla {rol}",), message_ids=ids, mutated=False, rol=rol)
+
+    def test_el_mismo_mensaje_lo_atiende_el_otro_agente_una_vez(self):
+        llamadas = []
+
+        def falso(contact, texto, rol, turn_ctx):
+            llamadas.append((rol, texto, turn_ctx.puede_cambiar_de_rol))
+            # Los dos piden cambiar: el segundo no debe tener efecto
+            turn_ctx.nuevo_rol = CLIENTE_ROL if rol == EQUIPO else EQUIPO
+            return self._turno(rol)
+
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            turno = run_turn(self.jaime, "mándame dos granizados", "pn1", "wamid.1")
+        self.assertEqual(
+            llamadas,
+            [(EQUIPO, "mándame dos granizados", True), (CLIENTE_ROL, "mándame dos granizados", False)],
+        )
+        self.assertEqual(turno.replies, ("habla cliente",))
+        self.assertEqual(turno.rol, CLIENTE_ROL)
+        self.assertTrue(turno.mutated, "el cambio de modo no se puede descartar")
+
+    def test_sin_cambio_es_un_solo_turno_y_el_modo_cliente_se_renueva(self):
+        self.jaime.client_mode_until = timezone.now() + timedelta(minutes=1)
+        self.jaime.save()
+        with patch(
+            "apps.whatsapp.agent._un_turno", side_effect=lambda c, t, rol, ctx: self._turno(rol)
+        ) as un_turno, patch("apps.whatsapp.agent.sticker_urge", return_value=None):
+            turno = run_turn(self.jaime, "¿y el domicilio?", "pn1", "wamid.1")
+        self.assertEqual(un_turno.call_count, 1)
+        self.assertEqual(turno.rol, CLIENTE_ROL)
+        self.jaime.refresh_from_db()
+        self.assertGreater(self.jaime.client_mode_until, timezone.now() + timedelta(minutes=100))
+
+    def test_el_aviso_de_escalada_va_al_hilo_del_equipo(self):
+        from .tools import _aviso_al_hilo_del_dueno
+
+        with patch("apps.whatsapp.agent.record_messages") as record:
+            _aviso_al_hilo_del_dueno(JAIME, "🔔 Ana está esperando a una persona")
+        self.assertEqual(record.call_args.kwargs.get("rol"), EQUIPO)

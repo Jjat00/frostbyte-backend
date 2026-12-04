@@ -23,10 +23,21 @@ Tres capas, ninguna depende del modelo:
 
 import functools
 import logging
+from datetime import timedelta
+
+from django.utils import timezone
 
 from .models import AgentSettings
 
 logger = logging.getLogger(__name__)
+
+CLIENTE = "cliente"
+EQUIPO = "equipo"
+
+# Cuánto dura el modo cliente de alguien del equipo desde su último mensaje.
+# Pedir un domicilio toma minutos; dos horas sin escribir es que ya terminó, y
+# lo siguiente que mande casi seguro es del negocio.
+MODO_CLIENTE = timedelta(hours=2)
 
 
 def es_dueno(contact):
@@ -35,6 +46,69 @@ def es_dueno(contact):
 
 def puede_anotar(contact):
     return AgentSettings.load().can_keep_books(contact.phone)
+
+
+def es_del_equipo(contact):
+    """True si el número está en alguna de las listas del equipo.
+
+    Un BSUID nunca lo está: las dos listas comparan dígitos (ver
+    AgentSettings.is_owner), así que quien oculta su número es cliente.
+    """
+    config = AgentSettings.load()
+    return config.is_owner(contact.phone) or config.can_keep_books(contact.phone)
+
+
+def en_modo_cliente(contact):
+    """True si alguien del equipo está pidiendo como cliente ahora mismo."""
+    hasta = getattr(contact, "client_mode_until", None)
+    return bool(hasta and hasta > timezone.now())
+
+
+def rol_del_turno(contact):
+    """Con qué agente habla este contacto ahora: CLIENTE o EQUIPO.
+
+    Un cliente siempre es CLIENTE, tenga lo que tenga guardado: el modo
+    cliente solo cuenta para quien ya es del equipo, y nada de lo que haya en
+    el contacto convierte a un cliente en equipo.
+    """
+    if not es_del_equipo(contact):
+        return CLIENTE
+    return CLIENTE if en_modo_cliente(contact) else EQUIPO
+
+
+def rol_efectivo(contact, rol=None):
+    """El rol con el que de verdad se arma el turno.
+
+    Sin `rol`, el del portero. Con uno pedido por quien llama (domicilios
+    fuerza CLIENTE, discard_turn repite el del turno), se respeta salvo que
+    sea EQUIPO para un número que no es del equipo: eso nunca se concede,
+    venga de donde venga.
+    """
+    if rol is None:
+        return rol_del_turno(contact)
+    if rol == EQUIPO and not es_del_equipo(contact):
+        logger.warning("Se pidió el rol del equipo para %s, que no lo es", contact.phone)
+        return CLIENTE
+    return rol
+
+
+def pasar_a_cliente(contact):
+    """Deja a alguien del equipo pidiendo como cliente por MODO_CLIENTE.
+
+    Para un cliente no hace nada: ya lo es.
+    """
+    if not es_del_equipo(contact):
+        return
+    contact.client_mode_until = timezone.now() + MODO_CLIENTE
+    contact.save(update_fields=["client_mode_until", "updated_at"])
+
+
+def volver_al_equipo(contact):
+    """Saca del modo cliente: el siguiente mensaje lo atiende Frosty Equipo."""
+    if not contact.client_mode_until:
+        return
+    contact.client_mode_until = None
+    contact.save(update_fields=["client_mode_until", "updated_at"])
 
 
 NEGADO = (

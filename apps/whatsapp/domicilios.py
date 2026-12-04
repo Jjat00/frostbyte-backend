@@ -340,6 +340,7 @@ def avisar(contact, ahora=None):
     from apps.orders.models import StoreSettings
 
     from .agent import discard_turn, run_turn
+    from .roles import CLIENTE
     from .worker import _deliver, _phone_lock, turno_vivo
 
     ahora = ahora or timezone.now()
@@ -383,6 +384,10 @@ def avisar(contact, ahora=None):
             # turno que ya mandó algo no se puede deshacer, y el cliente se
             # quedaría con la foto de un domicilio que no le vamos a ofrecer.
             # Para entregar el texto sí se usa, en _deliver.
+            #
+            # Con Frosty Clientes aunque sea alguien del equipo: el aviso es
+            # de un pedido que quiso hacer, y solo ese agente toma pedidos.
+            rol=CLIENTE,
         )
         if not turn.replies and turn.sticker is None:
             logger.info("Los domicilios volvieron pero %s no esperaba ninguno", contact.phone)
@@ -408,6 +413,7 @@ def avisar(contact, ahora=None):
                     previous=turn.previous,
                     after=turn.after,
                     corte=turn.corte,
+                    rol=turn.rol,
                 )
             return turn
     logger.info("Se le avisó a %s que los domicilios ya están activos", contact.phone)
