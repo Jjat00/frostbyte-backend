@@ -9,6 +9,7 @@ from .models import (
     AgentSettings,
     AgentTone,
     BookkeepingEntry,
+    CatalogChange,
     ChatMessage,
     SentMessage,
     Sticker,
@@ -363,6 +364,19 @@ class BookkeepingEntryAdmin(admin.ModelAdmin):
     list_filter = ("kind",)
     search_fields = ("summary", "contact__phone", "contact__customer_name", "contact__profile_name")
     readonly_fields = [f.name for f in BookkeepingEntry._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(CatalogChange)
+class CatalogChangeAdmin(admin.ModelAdmin):
+    """Lo que el dueño cambió de la carta por chat. Solo lectura."""
+
+    list_display = ("created_at", "kind", "product", "category", "after", "contact", "reverted_at")
+    list_filter = ("kind",)
+    search_fields = ("product__name", "category__name", "contact__phone")
+    readonly_fields = [f.name for f in CatalogChange._meta.fields]
 
     def has_add_permission(self, request):
         return False

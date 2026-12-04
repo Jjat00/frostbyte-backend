@@ -910,3 +910,56 @@ class BookkeepingEntry(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()}: {self.summary}"
+
+
+class CatalogChange(models.Model):
+    """Un cambio a la carta que el dueño hizo por WhatsApp.
+
+    Apagar o prender un producto o una categoría y cambiarle la foto a un
+    producto. El cambio vive en `products` y se ve en el panel como cualquier
+    otro; esto es la bitácora del chat: quién lo hizo y qué había antes, para
+    poder deshacerlo ("no, vuelve a poner la foto de antes") sin que el modelo
+    tenga que recordar URLs.
+    """
+
+    class Kind(models.TextChoices):
+        PRODUCT_ACTIVE = "product_active", "Producto activo"
+        CATEGORY_ACTIVE = "category_active", "Categoría activa"
+        PRODUCT_IMAGE = "product_image", "Foto del producto"
+
+    contact = models.ForeignKey(
+        WhatsAppContact,
+        on_delete=models.CASCADE,
+        related_name="catalog_changes",
+        verbose_name="Contacto",
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices, verbose_name="Tipo")
+    product = models.ForeignKey(
+        "products.Product",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="whatsapp_changes",
+        verbose_name="Producto",
+    )
+    category = models.ForeignKey(
+        "products.Category",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="whatsapp_changes",
+        verbose_name="Categoría",
+    )
+    before = models.TextField(blank=True, verbose_name="Antes")
+    after = models.TextField(blank=True, verbose_name="Después")
+    reverted_at = models.DateTimeField(null=True, blank=True, verbose_name="Deshecho")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Cambio a la carta por WhatsApp"
+        verbose_name_plural = "Cambios a la carta por WhatsApp"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        target = self.product or self.category
+        return f"{self.get_kind_display()}: {target} ({self.before} -> {self.after})"

@@ -50,6 +50,11 @@ MUTATING_TOOLS = {
     "anotar_gasto",
     "anotar_compra",
     "anular_anotado",
+    # La carta por chat (catalogo.MUTATING): apagar, prender, cambiar la foto
+    "activar_producto",
+    "activar_categoria",
+    "cambiar_foto_producto",
+    "deshacer_cambio_carta",
 }
 
 SYSTEM_PROMPT = """Eres {agent_name}, el que atiende por WhatsApp en Frostbyte, un local de \
@@ -438,9 +443,9 @@ pausa esperándolo). Y nunca uses solicitar_humano en este chat: él ya es el hu
 OWNER_MEDIA_PROMPT = """
 
 TIENES UN ARCHIVO PENDIENTE: el dueño te acaba de mandar {kind_label} que puedes \
-volver sticker con guardar_sticker. Si ya te dijo cómo llamarlo y para qué momento, \
-guárdalo de una. Si no, pregúntale lo que falte. Si resulta que no era para eso, \
-déjalo: se reemplaza solo cuando mande otro."""
+volver sticker con guardar_sticker{o_foto}. Si ya te dijo para qué es, hazlo de una. Si \
+no, pregúntale lo que falte. Si resulta que no era para eso, déjalo: se reemplaza solo \
+cuando mande otro."""
 
 
 def get_checkpointer():
@@ -564,6 +569,9 @@ def build_system_prompt(contact=None, turn=None):
     draft = None
     if contact is not None and config.is_owner(contact.phone):
         prompt += OWNER_PROMPT
+        from .catalogo import build_prompt as catalog_prompt
+
+        prompt += catalog_prompt(keeps_books=config.can_keep_books(contact.phone))
         draft = StickerDraft.objects.filter(contact=contact).first()
 
     if contact is not None and config.can_keep_books(contact.phone):
@@ -587,7 +595,12 @@ def build_system_prompt(contact=None, turn=None):
                 StickerDraft.Kind.IMAGE: "una imagen",
                 StickerDraft.Kind.STICKER: "un sticker",
                 StickerDraft.Kind.VIDEO: "un video",
-            }.get(draft.kind, "un archivo")
+            }.get(draft.kind, "un archivo"),
+            o_foto=(
+                " o poner de foto de un producto con cambiar_foto_producto"
+                if draft.kind == StickerDraft.Kind.IMAGE
+                else ""
+            ),
         )
     return prompt + NOW_PROMPT.format(
         now=timezone.localtime().strftime("%A %d/%m/%Y %H:%M")

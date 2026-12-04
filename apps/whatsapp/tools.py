@@ -1937,6 +1937,10 @@ def build_tools(contact, turn=None):
             quitar_sticker,
             ajustar_tono,
         ]
+        # La carta: apagar, prender y cambiar fotos. Tampoco toca precios.
+        from .catalogo import build_catalog_tools
+
+        tools += build_catalog_tools(contact)
     # Anotar gastos y compras SÍ toca dinero, y por eso es una lista aparte de
     # la del dueño: Jaime decide desde el panel qué números pueden hacerlo.
     if config.can_keep_books(contact.phone):
