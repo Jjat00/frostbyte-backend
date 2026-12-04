@@ -378,6 +378,18 @@ class AnularTests(ContabilidadBase):
         )
         self.assertEqual(self._anular_ultimas(hoy), Decimal("38000"))
 
+    def test_una_compra_suelta_del_panel_cuenta_como_vigente(self):
+        from apps.inventory.models import PurchaseOrderItem
+
+        chat = self._comprar_vino(120000)
+        orden = PurchaseOrder.objects.create(business=self.frostbyte)
+        fila = PurchaseOrderItem.objects.create(
+            purchase_order=orden, raw_material=self.vino_gato,
+            quantity_needed=1, estimated_unit_price=38000,
+        )
+        fila.mark_as_purchased(quantity=Decimal("1"), price=Decimal("38000"))
+        self.assertEqual(self._anular_ultimas(chat), Decimal("38000"))
+
     def test_no_se_anula_lo_de_otro_ni_dos_veces(self):
         self._gasto(contact=self.empleada)
         entrada = BookkeepingEntry.objects.get()

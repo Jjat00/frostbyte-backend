@@ -241,8 +241,10 @@ def _costo_vigente(insumo, anulada):
         PurchaseOrderItem.objects.filter(
             raw_material=insumo,
             is_purchased=True,
-            purchase_order__status=PurchaseOrder.Status.PURCHASED,
         )
+        # Un ítem comprado suelto desde el panel deja su orden pendiente y
+        # aun así cambió el costo: cuenta todo lo comprado que no esté anulado.
+        .exclude(purchase_order__status=PurchaseOrder.Status.CANCELLED)
         .exclude(purchase_order=anulada)
         .order_by("-updated_at", "-pk")
         .first()
@@ -687,6 +689,15 @@ def build_bookkeeping_tools(contact):
                 "panel (/gastos o /inventario)."
             )
         with transaction.atomic():
+            # Bloqueada y releída: dos anulaciones a la vez del mismo registro
+            # no pueden devolver el stock dos veces.
+            entrada = (
+                BookkeepingEntry.objects.select_for_update()
+                .select_related("expense", "purchase_order")
+                .get(pk=entrada.pk)
+            )
+            if entrada.cancelled_at:
+                return f"El registro {registro} ya estaba anulado."
             if entrada.kind == BookkeepingEntry.Kind.EXPENSE and entrada.expense:
                 entrada.expense.mark_as_cancelled()
             elif entrada.kind == BookkeepingEntry.Kind.PURCHASE and entrada.purchase_order:
