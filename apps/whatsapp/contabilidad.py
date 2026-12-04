@@ -635,6 +635,8 @@ def build_bookkeeping_tools(contact):
                 orden = entrada.purchase_order
                 for fila in orden.items.filter(is_purchased=True).select_related("raw_material"):
                     insumo = fila.raw_material
+                    # Stock fresco: el mismo insumo puede venir en dos renglones
+                    insumo.refresh_from_db(fields=["current_stock"])
                     insumo.current_stock = max(
                         Decimal("0"), insumo.current_stock - (fila.quantity_purchased or 0)
                     )
