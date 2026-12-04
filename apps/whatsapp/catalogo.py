@@ -190,6 +190,19 @@ def _etiqueta(objeto):
     return objeto.name
 
 
+def _bloquear_padre(objeto):
+    """Candado del negocio (productos y categorías) o del producto (tamaños)
+    antes de mirar si un nombre está libre. Sin él, dos cambios al tiempo
+    pasarían los dos la revisión y dejarían el nombre repetido. Va siempre
+    ANTES del candado del objeto, en todas las tools, para no cruzarse."""
+    from apps.business.models import Business
+
+    if isinstance(objeto, ProductVariant):
+        Product.objects.select_for_update().filter(pk=objeto.product_id).first()
+    else:
+        Business.objects.select_for_update().filter(pk=objeto.business_id).first()
+
+
 def _nombre_ocupado(objeto, nombre):
     """Otro producto o categoría del mismo negocio, u otro tamaño del mismo
     producto, que ya se llama así (sin mirar tildes ni mayúsculas)."""
@@ -463,6 +476,10 @@ def build_catalog_tools(contact):
         if len(nuevo) < 2:
             return "Falta el nombre nuevo."
         with transaction.atomic():
+            sin_candado = modelo.objects.filter(pk=id).first()
+            if sin_candado is None:
+                return f"Ese {tipo} no existe. Búscalo con buscar_en_carta."
+            _bloquear_padre(sin_candado)
             consulta = modelo.objects.select_for_update(of=("self",))
             if modelo is ProductVariant:
                 consulta = consulta.select_related("product")
@@ -539,11 +556,15 @@ def build_catalog_tools(contact):
         if len({normalize_text(n) for n, _ in limpios}) != len(limpios):
             return "Hay dos tamaños con el mismo nombre."
         with transaction.atomic():
+            sin_candado = Category.objects.filter(pk=categoria_id).first()
+            if sin_candado is None:
+                return "Esa categoría no existe. Búscala con buscar_en_carta."
+            # El candado del negocio serializa dos creaciones o renombres al
+            # mismo nombre al tiempo (un turno repetido, dos dueños).
+            _bloquear_padre(sin_candado)
             categoria = Category.objects.select_for_update().filter(pk=categoria_id).first()
             if categoria is None:
                 return "Esa categoría no existe. Búscala con buscar_en_carta."
-            # El candado de la categoría serializa dos creaciones del mismo
-            # nombre al tiempo (un turno repetido, dos dueños).
             repetido = next(
                 (
                     p
@@ -709,6 +730,12 @@ def build_catalog_tools(contact):
                     return error
             else:
                 donde, campo = CAMPOS[registro.kind]
+                if campo == "name":
+                    sin_candado = (
+                        MODELOS[donde].objects.filter(pk=getattr(registro, f"{donde}_id")).first()
+                    )
+                    if sin_candado is not None:
+                        _bloquear_padre(sin_candado)
                 objeto = (
                     MODELOS[donde]
                     .objects.select_for_update()
