@@ -340,7 +340,7 @@ def avisar(contact, ahora=None):
     from apps.orders.models import StoreSettings
 
     from .agent import discard_turn, run_turn
-    from .roles import CLIENTE
+    from .roles import CLIENTE, pasar_a_cliente
     from .worker import _deliver, _phone_lock, turno_vivo
 
     ahora = ahora or timezone.now()
@@ -374,6 +374,10 @@ def avisar(contact, ahora=None):
     phone_number_id = contact.last_phone_number_id
     nota = NOTA_DOMICILIOS.format(cuanto=_cuanto(ahora - marca))
     with _phone_lock(contact.phone):
+        # Alguien del equipo que quiso pedir: el aviso lo da Clientes, y su
+        # respuesta ("sí, mándalo") tiene que volver a Clientes aunque su modo
+        # cliente ya hubiera caducado
+        pasar_a_cliente(contact)
         turn = run_turn(
             contact,
             nota,

@@ -480,3 +480,54 @@ class ElPasoCortaElTurnoTests(RolesBase):
         self.assertEqual(
             [c.kwargs.get("rol") for c in record.call_args_list], [EQUIPO, CLIENTE_ROL]
         )
+
+
+class ElHiloSaleDelRolDeVerdadTests(RolesBase):
+    def _agente_falso(self, hilos):
+        from langchain_core.messages import AIMessage
+
+        class Falso:
+            def get_state(self, cfg):
+                hilos.append(cfg["configurable"]["thread_id"])
+
+                class Estado:
+                    values = {"messages": []}
+                    created_at = None
+
+                return Estado()
+
+            def invoke(self, entrada, config):
+                hilos.append(config["configurable"]["thread_id"])
+                return {"messages": [AIMessage(content="hola", id="a1")]}
+
+            def update_state(self, cfg, *a, **k):
+                hilos.append(cfg["configurable"]["thread_id"])
+
+        return Falso()
+
+    def test_un_turno_del_equipo_sin_permiso_usa_el_hilo_de_clientes(self):
+        """El paso pidió el equipo y entretanto sacaron el número de la lista:
+        el segundo turno no puede leer la memoria del equipo."""
+        from .agent import _un_turno
+
+        config = AgentSettings.load()
+        config.owner_phones = ""
+        config.bookkeeping_phones = ""
+        config.save()
+        hilos = []
+        with patch("apps.whatsapp.agent._build_agent", return_value=self._agente_falso(hilos)):
+            turno = _un_turno(self.jaime, "hola", EQUIPO, TurnContext())
+        self.assertEqual(set(hilos), {f"wa:{JAIME}"})
+        self.assertEqual(turno.rol, CLIENTE_ROL)
+
+    def test_lo_que_se_registra_mira_el_modo_fresco(self):
+        """El worker cargó el contacto antes del lock y entretanto su turno lo
+        pasó a pedir como cliente."""
+        from .agent import record_messages
+
+        viejo = WhatsAppContact.objects.get(pk=self.jaime.pk)
+        pasar_a_cliente(WhatsAppContact.objects.get(pk=self.jaime.pk))
+        hilos = []
+        with patch("apps.whatsapp.agent._build_agent", return_value=self._agente_falso(hilos)):
+            record_messages(viejo, [("team", "ya le escribí")])
+        self.assertEqual(hilos, [f"wa:{JAIME}"])

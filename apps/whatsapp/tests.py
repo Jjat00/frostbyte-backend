@@ -6179,6 +6179,28 @@ class DomiciliosQueVuelvenTests(TestCase):
         otro.refresh_from_db()
         self.assertIsNone(otro.delivery_notified_at)
 
+    def test_al_dueno_que_quiso_pedir_le_avisa_clientes_y_su_respuesta_vuelve_alla(self):
+        """El aviso lo da Frosty Clientes y deja al dueño pidiendo como cliente
+        aunque su modo hubiera caducado: el "sí" que conteste va a Clientes."""
+        from .roles import CLIENTE, rol_del_turno
+
+        config = AgentSettings.load()
+        config.owner_phones = self.contact.phone
+        config.save()
+        roles_pedidos = []
+
+        def mirar(contact, texto, **kwargs):
+            roles_pedidos.append(kwargs.get("rol"))
+            return AgentTurn(replies=("¡Ya hay domicilios!",), message_ids=("m1",), mutated=False)
+
+        with patch("apps.whatsapp.agent.run_turn", side_effect=mirar), patch(
+            "apps.whatsapp.worker.MESSAGE_GAP_SECONDS", 0
+        ), patch("apps.whatsapp.kapso.send_text"):
+            self.assertIsNotNone(self.domicilios.avisar(self.contact))
+        self.assertEqual(roles_pedidos, [CLIENTE])
+        self.contact.refresh_from_db()
+        self.assertEqual(rol_del_turno(self.contact), CLIENTE)
+
     def test_si_escribe_y_le_contestan_mientras_piensa_no_sale_el_aviso(self):
         """El turno normal entra, contesta y termina mientras el modelo prepara
         el aviso: para cuando se mira, _active ya está limpio y solo queda el

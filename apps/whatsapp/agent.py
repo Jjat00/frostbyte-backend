@@ -994,6 +994,10 @@ def record_messages(contact, entries, rol=None):
     ]
     if not messages:
         return
+    if rol is None:
+        # Quien llama pudo cargar el contacto antes de esperar el lock, y
+        # entretanto su turno pudo cambiarlo de modo
+        contact.refresh_from_db(fields=["client_mode_until"])
     rol = rol_efectivo(contact, rol)
     agent = _build_agent(contact, rol=rol)
     config = {"configurable": {"thread_id": _hilo(contact, rol)}}
@@ -1142,6 +1146,8 @@ def run_turn(
     volver_al_equipo), el mismo mensaje se atiende con ese otro agente, una
     sola vez, y lo que se manda es su respuesta.
     """
+    # El contacto pudo cargarse antes del lock: el modo se lee fresco
+    contact.refresh_from_db(fields=["client_mode_until"])
     rol = rol_efectivo(contact, rol)
     if rol == CLIENTE and en_modo_cliente(contact):
         # Sigue pidiendo: el modo cliente cuenta desde su último mensaje
@@ -1175,7 +1181,14 @@ def run_turn(
 
 
 def _un_turno(contact, user_text, rol, turn_ctx):
-    """Un turno con un agente concreto. Ver run_turn."""
+    """Un turno con un agente concreto. Ver run_turn.
+
+    El permiso se mira aquí una vez más y de ahí en adelante el rol queda
+    fijo: agente e hilo salen del mismo valor. Si el segundo turno de un paso
+    pide el equipo y entretanto sacaron el número de la lista, el turno es de
+    Clientes con el hilo de Clientes, nunca Clientes leyendo el del equipo.
+    """
+    rol = rol_efectivo(contact, rol)
     agent = _build_agent(contact, turn_ctx, rol)
     config = {
         # El hilo se fija una vez con el rol del turno: si el permiso cambia
