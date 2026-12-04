@@ -806,6 +806,26 @@ def _rechazo_es_error():
     return rechazo_es_error
 
 
+def _cortar_tras_el_paso(turn):
+    """Termina el turno en cuanto una tool pidió pasar el mensaje al otro
+    agente (ver equipo.py).
+
+    `return_direct` en las tools de paso no basta: LangChain solo corta si
+    TODAS las tools de esa tanda lo tienen, y el modelo puede llamar el paso
+    junto con otra. Sin esto volvería a pensar con sus tools, ya con el
+    mensaje entregado al otro agente.
+    """
+    from langchain.agents.middleware import before_model
+
+    @before_model(can_jump_to=["end"])
+    def cortar_tras_el_paso(state, runtime):
+        if turn.nuevo_rol:
+            return {"jump_to": "end"}
+        return None
+
+    return cortar_tras_el_paso
+
+
 def _agent_models():
     """(modelo principal, respaldo o None).
 
@@ -826,6 +846,9 @@ def _build_agent(contact, turn=None, rol=None):
 
     principal, respaldo = _agent_models()
     middleware = [_summarization_middleware()]
+    if turn is not None:
+        # Primero, para no resumir un hilo que ya no va a seguir
+        middleware.insert(0, _cortar_tras_el_paso(turn))
     if respaldo:
         # Va por fuera del resto: si el principal falla (o se niega), el mismo
         # turno se repite con el respaldo, sin que el cliente lo note.
@@ -973,7 +996,7 @@ def record_messages(contact, entries, rol=None):
         return
     rol = rol_efectivo(contact, rol)
     agent = _build_agent(contact, rol=rol)
-    config = {"configurable": {"thread_id": _thread_id(contact, rol)}}
+    config = {"configurable": {"thread_id": _hilo(contact, rol)}}
     try:
         agent.update_state(config, {"messages": messages})
     except Exception:
@@ -995,7 +1018,7 @@ def ultimo_del_cliente(contact):
     try:
         rol = rol_efectivo(contact)
         agent = _build_agent(contact, rol=rol)
-        state = agent.get_state({"configurable": {"thread_id": _thread_id(contact, rol)}})
+        state = agent.get_state({"configurable": {"thread_id": _hilo(contact, rol)}})
     except Exception:
         logger.exception("No se pudo leer el hilo de %s", contact.phone)
         return ""
@@ -1155,7 +1178,9 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     """Un turno con un agente concreto. Ver run_turn."""
     agent = _build_agent(contact, turn_ctx, rol)
     config = {
-        "configurable": {"thread_id": _thread_id(contact, rol)},
+        # El hilo se fija una vez con el rol del turno: si el permiso cambia
+        # a mitad, el turno y su descarte siguen hablando del mismo hilo
+        "configurable": {"thread_id": _hilo(contact, rol)},
         "recursion_limit": 20,
     }
     before = set()

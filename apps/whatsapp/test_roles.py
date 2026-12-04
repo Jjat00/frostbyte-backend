@@ -403,3 +403,80 @@ class LoQueCodexEncontroTests(RolesBase):
         with patch("apps.whatsapp.agent._build_agent", return_value=Falso()):
             discard_turn(self.jaime, ("m1",), rol=EQUIPO)
         self.assertEqual(hilos, [f"wa:equipo:{JAIME}"])
+
+
+class ElPasoCortaElTurnoTests(RolesBase):
+    def test_el_paso_junto_con_otra_tool_no_deja_volver_al_modelo(self):
+        """Con return_direct solo, LangChain vuelve al modelo si en la misma
+        tanda hay otra tool: el middleware lo corta igual."""
+        from langchain.agents import create_agent
+        from langchain_core.language_models.fake_chat_models import (
+            FakeMessagesListChatModel,
+        )
+        from langchain_core.messages import AIMessage
+
+        from .agent import _cortar_tras_el_paso
+
+        class Modelo(FakeMessagesListChatModel):
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+        from langchain_core.tools import tool
+
+        # Tools sin base de datos: LangChain las corre en otros hilos, que en
+        # un TestCase quedarían esperando la transacción del test
+        turn = TurnContext(phone_number_id="", message_id="")
+
+        @tool
+        def pedir_como_cliente() -> str:
+            """Pasa al otro agente."""
+            turn.nuevo_rol = CLIENTE_ROL
+            return "listo"
+
+        @tool
+        def buscar_producto(texto: str) -> str:
+            """Busca."""
+            return "Mango Biche"
+
+        modelo = Modelo(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"name": "pedir_como_cliente", "args": {}, "id": "c1"},
+                        {"name": "buscar_producto", "args": {"texto": "mango"}, "id": "c2"},
+                    ],
+                ),
+                AIMessage(content="NO DEBÍ PENSAR OTRA VEZ"),
+            ]
+        )
+        grafo = create_agent(
+            model=modelo,
+            tools=[pedir_como_cliente, buscar_producto],
+            middleware=[_cortar_tras_el_paso(turn)],
+        )
+        result = grafo.invoke({"messages": [("user", "pídeme un mango")]})
+        self.assertEqual(turn.nuevo_rol, CLIENTE_ROL)
+        self.assertNotIn(
+            "NO DEBÍ PENSAR OTRA VEZ", [m.content for m in result["messages"]]
+        )
+
+    def test_el_aviso_relee_el_modo_dentro_del_lock(self):
+        from .tools import _aviso_al_hilo_del_dueno
+
+        real = WhatsAppContact.objects.filter
+
+        def filtro(*a, **k):
+            qs = real(*a, **k)
+            # Lo que había antes del lock: sin modo cliente. Mientras se
+            # espera, el turno del dueño lo pasa a pedir.
+            pasar_a_cliente(WhatsAppContact.objects.get(pk=self.jaime.pk))
+            return qs
+
+        with patch("apps.whatsapp.agent.record_messages") as record, patch.object(
+            WhatsAppContact.objects, "filter", side_effect=filtro
+        ):
+            _aviso_al_hilo_del_dueno(JAIME, "🔔 Ana está esperando a una persona")
+        self.assertEqual(
+            [c.kwargs.get("rol") for c in record.call_args_list], [EQUIPO, CLIENTE_ROL]
+        )

@@ -487,6 +487,9 @@ def _aviso_al_hilo_del_dueno(numero, aviso):
             logger.warning("Hilo del dueño %s ocupado: el aviso no quedó en su hilo", numero)
             return
         try:
+            # Se relee dentro del lock: mientras se esperaba, su propio turno
+            # pudo pasarlo a pedir como cliente (o sacarlo de ahí)
+            dueno.refresh_from_db(fields=["client_mode_until"])
             # En el hilo de Frosty Equipo, que es el que le contesta los avisos.
             # Si está pidiendo como cliente, también en ese: su respuesta llega
             # allá primero, y Clientes la reconoce y se la pasa al equipo.
