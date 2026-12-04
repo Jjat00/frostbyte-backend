@@ -643,3 +643,38 @@ class ElPasoCuentaLoQueYaSeHizoTests(RolesBase):
             run_turn(self.jaime, "confirma el pedido y volvamos", "pn1", "wamid.1")
         self.assertIn("- crear_pedido: Pedido 20261204-ABC123 creado", textos[1])
         self.assertNotIn("- volver_al_equipo", textos[1])
+
+    def test_un_pedido_largo_llega_con_su_total(self):
+        from langchain_core.messages import ToolMessage
+
+        detalle = "\n".join(f"- 1x Granizado {i} Grande $12.000" for i in range(12))
+        largo = f"Pedido creado.\n{detalle}\nTOTAL $144.000. FALTA la ubicación."
+        hecho = (ToolMessage(content=largo, name="crear_pedido", tool_call_id="c1", id="t1"),)
+        textos = []
+
+        def falso(contact, texto, rol, turn_ctx):
+            textos.append(texto)
+            if rol == CLIENTE_ROL:
+                turn_ctx.nuevo_rol = EQUIPO
+                return AgentTurn(replies=(), message_ids=(), mutated=True, rol=rol, added=hecho)
+            return AgentTurn(replies=("ok",), message_ids=(), mutated=False, rol=rol)
+
+        pasar_a_cliente(self.jaime)
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            run_turn(self.jaime, "confirma y volvamos", "pn1", "wamid.1")
+        self.assertIn("TOTAL $144.000. FALTA la ubicación.", textos[1])
+
+    def test_el_sticker_elegido_antes_del_paso_sale(self):
+        def falso(contact, texto, rol, turn_ctx):
+            if rol == EQUIPO:
+                turn_ctx.sticker = "sticker-saludo"
+                turn_ctx.nuevo_rol = CLIENTE_ROL
+            return AgentTurn(replies=("ok",), message_ids=(), mutated=False, rol=rol)
+
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            turno = run_turn(self.jaime, "hola, quiero pedir", "pn1", "wamid.1")
+        self.assertEqual(turno.sticker, "sticker-saludo")

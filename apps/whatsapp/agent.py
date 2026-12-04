@@ -1201,12 +1201,18 @@ def run_turn(
             f"{', '.join(turn_ctx.enviados)}. No lo repitas.]\n{user_text}"
         )
     # El primero ya cambió el modo del contacto: no se puede descartar
-    return _un_turno(contact, user_text, nuevo, otro_ctx)._replace(mutated=True)
+    final = _un_turno(contact, user_text, nuevo, otro_ctx)
+    # Un sticker que el primero eligió junto con el paso sale igual: la nota
+    # de arriba ya le dijo al segundo que estaba hecho
+    return final._replace(mutated=True, sticker=final.sticker or turn_ctx.sticker)
 
 
 # Cuántos mensajes del otro chat viajan con el paso y hasta qué largo
 CONTEXTO_DEL_PASO = 6
 LARGO_CONTEXTO = 300
+# Lo que devolvió una tool va casi entero: el total y lo pendiente de un
+# pedido vienen al final del detalle, y el otro agente no puede consultarlo
+LARGO_RESULTADO = 3000
 
 
 def _lo_que_se_hablo(previous):
@@ -1255,7 +1261,7 @@ def _lo_que_hicieron_las_tools(added):
         if isinstance(texto, list):
             texto = " ".join(b.get("text", "") for b in texto if isinstance(b, dict))
         texto = " ".join(str(texto or "").split())
-        lineas.append(f"- {message.name}: {texto[:LARGO_CONTEXTO]}")
+        lineas.append(f"- {message.name}: {texto[:LARGO_RESULTADO]}")
     return "\n".join(lineas)
 
 
