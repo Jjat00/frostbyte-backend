@@ -1112,6 +1112,8 @@ class AgentTurn(NamedTuple):
     el descarte (segundos) y ya no la generaría.
     rol: el agente que contestó (roles.CLIENTE o roles.EQUIPO), para que
     discard_turn deshaga el hilo de ese agente y no el del siguiente.
+    added: los mensajes que el turno añadió, para contarle al otro agente lo
+    que sus tools ya hicieron si el mensaje pasa a él.
     """
 
     replies: tuple
@@ -1122,6 +1124,7 @@ class AgentTurn(NamedTuple):
     after: tuple = None
     corte: object = None
     rol: str = None
+    added: tuple = ()
 
 
 def run_turn(
@@ -1173,6 +1176,15 @@ def run_turn(
         sticker_urge=urge,
         puede_cambiar_de_rol=False,
     )
+    hecho = _lo_que_hicieron_las_tools(turno.added)
+    if hecho:
+        # El modelo pudo llamar otra tool junto con el paso ("confirma el
+        # pedido y volvamos"): ya pasó, y el otro agente tiene que saberlo
+        user_text = (
+            "[Nota interna: con este mismo mensaje, antes de pasar aquí, ya se "
+            f"hizo esto:\n{hecho}\nNo lo repitas; cuéntale cómo quedó si hace falta.]\n"
+            f"{user_text}"
+        )
     contexto = _lo_que_se_hablo(turno.previous)
     if contexto:
         # Cada agente tiene su hilo: sin esto, "mándame dos de esos" llega a
@@ -1224,6 +1236,27 @@ def _lo_que_se_hablo(previous):
         quien = "Quien escribe" if isinstance(message, HumanMessage) else "Tú"
         lineas.append(f"- {quien}: {texto[:LARGO_CONTEXTO]}")
     return "\n".join(lineas[-CONTEXTO_DEL_PASO:])
+
+
+# Las tools de paso no cuentan como algo hecho: el paso es lo que se está
+# contando
+PASO_TOOLS = {"pedir_como_cliente", "volver_al_equipo"}
+
+
+def _lo_que_hicieron_las_tools(added):
+    """Lo que devolvieron las tools de un turno, como líneas para una nota."""
+    from langchain_core.messages import ToolMessage
+
+    lineas = []
+    for message in added or ():
+        if not isinstance(message, ToolMessage) or message.name in PASO_TOOLS:
+            continue
+        texto = message.content
+        if isinstance(texto, list):
+            texto = " ".join(b.get("text", "") for b in texto if isinstance(b, dict))
+        texto = " ".join(str(texto or "").split())
+        lineas.append(f"- {message.name}: {texto[:LARGO_CONTEXTO]}")
+    return "\n".join(lineas)
 
 
 def _un_turno(contact, user_text, rol, turn_ctx):
@@ -1293,6 +1326,7 @@ def _un_turno(contact, user_text, rol, turn_ctx):
         after=tuple(m.id for m in messages),
         corte=nota_corte,
         rol=rol,
+        added=tuple(added),
     )
 
 

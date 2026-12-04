@@ -615,3 +615,31 @@ class ElVigiaMiraYRespondeEnElMismoHiloTests(RolesBase):
             watchdog.rescatar(viejo, ultimo)
         self.assertEqual(mirado, [CLIENTE_ROL])
         self.assertEqual(pedido, [CLIENTE_ROL])
+
+
+class ElPasoCuentaLoQueYaSeHizoTests(RolesBase):
+    def test_un_pedido_creado_junto_con_el_paso_viaja_al_otro_agente(self):
+        from langchain_core.messages import ToolMessage
+
+        hecho = (
+            ToolMessage(content="Pedido 20261204-ABC123 creado. Total $24.000",
+                        name="crear_pedido", tool_call_id="c1", id="t1"),
+            ToolMessage(content="Listo: su mensaje pasa al chat del equipo.",
+                        name="volver_al_equipo", tool_call_id="c2", id="t2"),
+        )
+        textos = []
+
+        def falso(contact, texto, rol, turn_ctx):
+            textos.append(texto)
+            if rol == CLIENTE_ROL:
+                turn_ctx.nuevo_rol = EQUIPO
+                return AgentTurn(replies=(), message_ids=(), mutated=True, rol=rol, added=hecho)
+            return AgentTurn(replies=("ok",), message_ids=(), mutated=False, rol=rol)
+
+        pasar_a_cliente(self.jaime)
+        with patch("apps.whatsapp.agent._un_turno", side_effect=falso), patch(
+            "apps.whatsapp.agent.sticker_urge", return_value=None
+        ):
+            run_turn(self.jaime, "confirma el pedido y volvamos", "pn1", "wamid.1")
+        self.assertIn("- crear_pedido: Pedido 20261204-ABC123 creado", textos[1])
+        self.assertNotIn("- volver_al_equipo", textos[1])
