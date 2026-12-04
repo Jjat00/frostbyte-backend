@@ -272,6 +272,25 @@ class CompraTests(ContabilidadBase):
         self.vino_gato.refresh_from_db()
         self.assertEqual(self.vino_gato.current_stock, Decimal("2"))
 
+    def test_el_mismo_insumo_en_dos_renglones_suma_los_dos(self):
+        self._compra([
+            {"insumo_id": self.vino_gato.pk, "cantidad": 4, "precio_unitario": 120000},
+            {"insumo_id": self.vino_gato.pk, "cantidad": 3, "precio_unitario": 110000},
+        ])
+        self.vino_gato.refresh_from_db()
+        self.assertEqual(self.vino_gato.current_stock, Decimal("9"))
+        self.assertEqual(PurchaseOrder.objects.get().actual_total, Decimal("810000"))
+
+    def test_un_total_que_no_se_reparte_exacto_no_se_redondea(self):
+        salida = self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 1000, "precio_total": 123456}])
+        self.assertIn("precio_unitario", salida)
+        self.assertFalse(PurchaseOrder.objects.exists())
+
+    def test_cantidades_con_mas_de_dos_decimales_se_rechazan(self):
+        salida = self._compra([{"insumo_id": self.vino_gato.pk, "cantidad": 0.125, "precio_unitario": 100000}])
+        self.assertIn("dos decimales", salida)
+        self.assertFalse(PurchaseOrder.objects.exists())
+
     def test_si_un_item_falla_no_queda_nada_a_medias(self):
         self._compra([
             {"insumo_id": self.vino_gato.pk, "cantidad": 4, "precio_unitario": 120000},

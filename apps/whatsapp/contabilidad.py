@@ -443,6 +443,13 @@ def build_bookkeeping_tools(contact):
             cantidad = _decimal(item.cantidad)
             if cantidad is None or cantidad <= 0:
                 return f"Item {numero}: la cantidad tiene que ser mayor que cero."
+            # El stock guarda dos decimales: 0,125 se guardaría como 0,13 y el
+            # total dicho no cuadraría con el guardado.
+            if cantidad != cantidad.quantize(Decimal("0.01")):
+                return (
+                    f"Item {numero}: la cantidad {_cantidad(cantidad)} tiene más de dos decimales. "
+                    "Pásala con máximo dos (o en otra unidad, ej. gramos en vez de kilos)."
+                )
             unitario = _decimal(item.precio_unitario) if item.precio_unitario is not None else None
             total = _decimal(item.precio_total) if item.precio_total is not None else None
             if (unitario is None) == (total is None):
@@ -454,6 +461,14 @@ def build_bookkeeping_tools(contact):
                 unitario = total / cantidad
             unitario = unitario.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             subtotal = (unitario * cantidad).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            # El precio unitario se guarda con dos decimales: repartir un total
+            # puede no dar exacto, y lo anotado tiene que ser lo que se pagó.
+            if total is not None and abs(unitario * cantidad - total) >= 1:
+                return (
+                    f"Item {numero}: {pesos(total)} entre {_cantidad(cantidad)} no da un precio "
+                    f"exacto por unidad (quedaría en {pesos(subtotal)}). Pregúntale cuánto costó "
+                    "cada uno y pásalo como precio_unitario."
+                )
             if unitario <= 0:
                 return f"Item {numero}: falta el precio. Pregúntalo; no lo inventes."
             if subtotal < MONTO_MINIMO:
@@ -515,6 +530,10 @@ def build_bookkeeping_tools(contact):
                 )
                 # Igual que "marcar comprado" en el panel: stock, último
                 # precio y proveedor del insumo, y totales de la orden.
+                # Con stock fresco: si el mismo insumo viene en dos renglones,
+                # cada uno tiene que sumar sobre lo que dejó el anterior.
+                insumo.refresh_from_db()
+                fila.raw_material = insumo
                 fila.mark_as_purchased(quantity=cantidad, price=unitario, supplier=prov)
 
             resumenes = []
