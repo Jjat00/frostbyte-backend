@@ -267,6 +267,27 @@ class Recordatorios(TestCase):
         recordatorios.barrer(hora(16, 17, 12))
         self.assertEqual([c.args[1] for c in plantilla.call_args_list], [BARRA])
 
+    def test_cierre_sin_pendientes_no_bloquea_un_cierre_posterior(self, plantilla, texto):
+        RegistroTemperatura.objects.create(equipo=self.nevera, temperatura=4, momento="cierre", registrado_en=hora(16, 20))
+        for tarea in TareaLimpieza.objects.filter(frecuencia="diaria"):
+            RegistroLimpieza.objects.create(tarea=tarea, hecho_en=hora(16, 20))
+        primero = StoreStatusEvent.objects.create(is_open=False, created_at=hora(16, 21))
+        segundo = StoreStatusEvent.objects.create(is_open=False, created_at=hora(17, 2))
+        with patch("apps.sanidad.recordatorios.close_old_connections"), patch(
+            "apps.sanidad.recordatorios.threading.Thread"
+        ) as hilo:
+            hilo.side_effect = lambda target, **kw: type("H", (), {"start": lambda self: target()})()
+            with patch("django.utils.timezone.now", return_value=hora(16, 21)):
+                recordatorios.al_cerrar(primero)
+            plantilla.assert_not_called()
+            # Reabrieron, usaron la nevera de nuevo y se borró la limpieza (corrección del admin)
+            RegistroLimpieza.objects.all().delete()
+            with patch("django.utils.timezone.now", return_value=hora(17, 2)):
+                recordatorios.al_cerrar(segundo)
+                recordatorios.al_cerrar(segundo)
+        plantilla.assert_called_once()
+        self.assertIn("limpieza de", plantilla.call_args.args[4][0])
+
     def test_plantilla_rechazada_va_como_texto(self, plantilla, texto):
         plantilla.return_value = None
         StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 16))

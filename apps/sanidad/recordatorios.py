@@ -129,6 +129,18 @@ def _reservar(jornada, tipo, ahora, momento):
     except IntegrityError:
         pass
     aviso = AvisoSanidad.objects.filter(jornada=jornada, tipo=tipo).first()
+    if aviso is not None and aviso.estado == AvisoSanidad.Estado.INNECESARIO:
+        # No se mandó nada porque no faltaba nada. Un disparo nuevo (otro
+        # cierre, una reapertura) vuelve a mirar: puede que ahora sí falte.
+        if momento is None or aviso.momento is None or momento <= aviso.momento:
+            return None
+        tomada = AvisoSanidad.objects.filter(
+            pk=aviso.pk, estado=AvisoSanidad.Estado.INNECESARIO, momento=aviso.momento
+        ).update(estado=AvisoSanidad.Estado.ENVIANDO, momento=momento, intentos=1, intentado_en=ahora)
+        if not tomada:
+            return None
+        aviso.refresh_from_db()
+        return aviso
     if aviso is None or aviso.estado not in (AvisoSanidad.Estado.FALLIDO, AvisoSanidad.Estado.ENVIANDO):
         return None
     if aviso.intentos >= MAX_INTENTOS or ahora - aviso.intentado_en < ESPERA_REINTENTO:
