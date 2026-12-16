@@ -258,6 +258,10 @@ class CompraTests(ContabilidadBase):
         orden = PurchaseOrder.objects.get()
         self.assertEqual(timezone.localtime(orden.created_at).date(), ayer)
         self.assertEqual(timezone.localtime(orden.purchased_at).date(), ayer)
+        # Y la planilla de recepción de Sanidad la pone en su día, no en hoy
+        item = orden.items.get()
+        self.assertEqual(timezone.localtime(item.comprado_en).date(), ayer)
+        self.assertFalse(item.comprado_en_estimado)
 
     def test_no_anota_lo_que_no_cuadra(self):
         casos = [

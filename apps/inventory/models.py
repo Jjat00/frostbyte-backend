@@ -283,6 +283,9 @@ class PurchaseOrderItem(models.Model):
     # Cuándo se compró este ítem (puede ser antes de cerrar la orden). Fecha
     # estable para la planilla de recepción: no la mueve editar el ítem.
     comprado_en = models.DateTimeField(null=True, blank=True, verbose_name="Comprado el")
+    # Compras de antes de existir comprado_en: la fecha sale de la orden y
+    # puede no ser la real. La planilla lo marca y el admin la confirma.
+    comprado_en_estimado = models.BooleanField(default=False, verbose_name="Fecha de compra estimada")
     # Recepción de materias primas (Res. 2674 de 2013, art. 16): lo que se
     # revisa cuando llega el pedido. Sale en la planilla de recepción de Sanidad.
     lote = models.CharField(max_length=60, blank=True, verbose_name="Lote")
@@ -318,9 +321,10 @@ class PurchaseOrderItem(models.Model):
             self.comprado_en = timezone.now()
         elif not self.is_purchased:
             self.comprado_en = None
+            self.comprado_en_estimado = False
         update_fields = kwargs.get("update_fields")
         if update_fields is not None and "is_purchased" in update_fields:
-            kwargs["update_fields"] = list({*update_fields, "comprado_en"})
+            kwargs["update_fields"] = list({*update_fields, "comprado_en", "comprado_en_estimado"})
         super().save(*args, **kwargs)
 
     @property
@@ -335,13 +339,18 @@ class PurchaseOrderItem(models.Model):
             return self.quantity_purchased * self.actual_unit_price
         return None
 
-    def mark_as_purchased(self, quantity, price, supplier=""):
-        """Marca el item como comprado y actualiza el stock"""
+    def mark_as_purchased(self, quantity, price, supplier="", comprado_en=None):
+        """Marca el item como comprado y actualiza el stock.
+
+        comprado_en: cuándo se compró de verdad (una compra de ayer anotada
+        hoy); por defecto, ahora.
+        """
         self.quantity_purchased = quantity
         self.actual_unit_price = price
         self.supplier = supplier
         self.is_purchased = True
-        self.comprado_en = timezone.now()
+        self.comprado_en = comprado_en or timezone.now()
+        self.comprado_en_estimado = False
         self.save()
 
         # Actualizar stock y precio del material

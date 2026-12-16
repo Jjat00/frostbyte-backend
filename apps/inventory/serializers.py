@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 from apps.business.models import Business
 from .models import UnitOfMeasure, RawMaterial, Recipe, PurchaseOrder, PurchaseOrderItem
@@ -166,8 +167,10 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
             "recibido_por",
             "recibido_en",
             "observaciones_recepcion",
+            "comprado_en",
+            "comprado_en_estimado",
         ]
-        read_only_fields = ["id", "recibido_en"]
+        read_only_fields = ["id", "recibido_en", "comprado_en", "comprado_en_estimado"]
 
 
 class PurchaseOrderItemCreateSerializer(serializers.ModelSerializer):
@@ -278,7 +281,21 @@ class PurchaseOrderItemReceptionSerializer(serializers.ModelSerializer):
             "aceptado",
             "recibido_por",
             "observaciones_recepcion",
+            "comprado_en",
         ]
+
+    def validate_comprado_en(self, valor):
+        if valor is None:
+            raise serializers.ValidationError("La fecha de compra no puede quedar vacía.")
+        if valor > timezone.now():
+            raise serializers.ValidationError("No puede ser una fecha futura.")
+        return valor
+
+    def update(self, instance, validated_data):
+        # Al escribir la fecha de compra a mano, deja de ser estimada
+        if "comprado_en" in validated_data:
+            instance.comprado_en_estimado = False
+        return super().update(instance, validated_data)
 
 
 class GenerateShoppingListSerializer(serializers.Serializer):

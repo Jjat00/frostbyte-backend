@@ -212,6 +212,23 @@ class Capacitacion(Base):
         self.assertEqual(self.como(self.empleada).delete(url).status_code, 403)
         self.assertEqual(self.como(self.admin).delete(url).status_code, 204)
 
+    def test_duracion_tiene_que_ser_positiva(self):
+        hoy = str(timezone.localdate())
+        for quien in (self.empleada, self.admin):
+            for horas in ("0", "-1"):
+                r = self.como(quien).post(
+                    "/api/v1/sanidad/capacitaciones/", {"tema": "BPM", "fecha": hoy, "duracion_horas": horas},
+                    format="json",
+                )
+                self.assertEqual(r.status_code, 400, (quien, horas))
+        r = self.como(self.empleada).post(
+            "/api/v1/sanidad/capacitaciones/", {"tema": "BPM", "fecha": hoy, "duracion_horas": "0.5"}, format="json"
+        )
+        self.assertEqual(r.status_code, 201)
+        url = f"/api/v1/sanidad/capacitaciones/{r.json()['id']}/"
+        self.assertEqual(self.como(self.admin).patch(url, {"duracion_horas": "-2"}, format="json").status_code, 400)
+        self.assertEqual(calculos.capacitacion()["horas"], 0.5)
+
     def test_suma_horas_del_ano(self):
         lili = Manipulador.objects.create(nombre="Lili")
         r = self.como(self.admin).post(
@@ -303,6 +320,33 @@ class Recepcion(Base):
         self.como(self.admin).patch(url, {"empaque_ok": False, "recibido_por": "Lili"}, format="json")
         self.item.refresh_from_db()
         self.assertIsNotNone(self.item.recibido_en)
+
+    def test_relleno_de_compras_viejas_queda_estimado_y_el_admin_lo_confirma(self):
+        from importlib import import_module
+
+        from django.apps import apps as registro
+
+        migracion = import_module("apps.inventory.migrations.0005_purchaseorderitem_comprado_en")
+        self.orden.purchased_at = None
+        self.orden.status = "pending"
+        self.orden.save()
+        noviembre = timezone.make_aware(datetime(2026, 11, 25, 10))
+        PurchaseOrderItem.objects.filter(pk=self.item.pk).update(comprado_en=None, created_at=noviembre)
+        migracion.rellenar_comprado_en(registro, None)
+        migracion.rellenar_comprado_en(registro, None)  # idempotente
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.comprado_en, noviembre)
+        self.assertTrue(self.item.comprado_en_estimado)
+        fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-11").json()[0]
+        self.assertTrue(fila["fecha_estimada"])
+        url = f"/api/v1/inventory/purchase-orders/{self.orden.id}/items/{self.item.id}/recepcion/"
+        real = timezone.make_aware(datetime(2026, 12, 10, 15))
+        r = self.como(self.admin).patch(url, {"comprado_en": real.isoformat()}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-12").json()[0]
+        self.assertFalse(fila["fecha_estimada"])
+        futuro = (timezone.now() + timedelta(days=3)).isoformat()
+        self.assertEqual(self.como(self.admin).patch(url, {"comprado_en": futuro}, format="json").status_code, 400)
 
     def test_insumos_por_vencer(self):
         self.item.fecha_vencimiento = timezone.localdate() + timedelta(days=3)

@@ -193,6 +193,7 @@ def planilla_recepcion(request):
             "item_id": i.id,
             "orden_id": i.purchase_order_id,
             "fecha": i.comprado_en,
+            "fecha_estimada": i.comprado_en_estimado,
             "insumo": i.raw_material.name,
             "cantidad": i.quantity_purchased,
             "unidad": i.raw_material.unit.abbreviation,

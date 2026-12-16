@@ -623,7 +623,7 @@ def build_bookkeeping_tools(contact):
                     {"cost": str(insumo.cost_per_unit), "supplier": insumo.supplier},
                 )
                 fila.raw_material = insumo
-                fila.mark_as_purchased(quantity=cantidad, price=unitario, supplier=prov)
+                fila.mark_as_purchased(quantity=cantidad, price=unitario, supplier=prov, comprado_en=momento)
 
             resumenes = []
             gran_total = Decimal("0")

@@ -119,6 +119,11 @@ class SesionCapacitacionSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {"fecha": {"validators": [no_en_el_futuro]}}
 
+    def validate_duracion_horas(self, valor):
+        if valor is None or valor <= 0:
+            raise serializers.ValidationError("La duración tiene que ser mayor que cero.")
+        return valor
+
     def get_asistentes_nombres(self, obj):
         return [m.nombre for m in obj.asistentes.all()]
 
