@@ -192,7 +192,7 @@ class AgentSettingsAdmin(admin.ModelAdmin):
         (
             "El dueño",
             {
-                "fields": ("owner_phones", "bookkeeping_phones"),
+                "fields": ("owner_phones", "bookkeeping_phones", "sanitary_phones"),
                 "description": (
                     "Desde estos números el agente reconoce al dueño: lo trata en confianza "
                     "y le deja gestionar sus stickers y su tono por chat (mandándole una "

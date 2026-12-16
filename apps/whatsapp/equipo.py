@@ -127,6 +127,10 @@ def build_prompt(contact, config=None):
         from .contabilidad import build_prompt as bookkeeping_prompt
 
         prompt += bookkeeping_prompt()
+    if config.can_log_sanitary(contact.phone):
+        from .sanidad import build_prompt as sanitary_prompt
+
+        prompt += sanitary_prompt()
     return prompt
 
 

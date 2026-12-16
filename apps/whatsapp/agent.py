@@ -51,6 +51,10 @@ MUTATING_TOOLS = {
     "anotar_gasto",
     "anotar_compra",
     "anular_anotado",
+    # Temperaturas y limpieza (sanidad.MUTATING): rehacer el turno las
+    # anotaría dos veces
+    "anotar_temperatura",
+    "anotar_limpieza",
     # La carta por chat (catalogo.MUTATING): estados, precios, nombres, fotos, crear
     "activar_producto",
     "activar_categoria",

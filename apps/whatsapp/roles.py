@@ -48,6 +48,10 @@ def puede_anotar(contact):
     return AgentSettings.load().can_keep_books(contact.phone)
 
 
+def puede_registrar_sanidad(contact):
+    return AgentSettings.load().can_log_sanitary(contact.phone)
+
+
 def es_del_equipo(contact):
     """True si el número está en alguna de las listas del equipo.
 
@@ -55,7 +59,7 @@ def es_del_equipo(contact):
     AgentSettings.is_owner), así que quien oculta su número es cliente.
     """
     config = AgentSettings.load()
-    return config.is_owner(contact.phone) or config.can_keep_books(contact.phone)
+    return config.is_owner(contact.phone) or config.can_log_sanitary(contact.phone)
 
 
 def en_modo_cliente(contact):

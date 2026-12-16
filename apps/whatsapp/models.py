@@ -593,6 +593,18 @@ class AgentSettings(models.Model):
             "anotar gastos sin poder cambiar cómo habla el agente."
         ),
     )
+    sanitary_phones = models.CharField(
+        max_length=300,
+        default="",
+        blank=True,
+        verbose_name="Números que anotan temperaturas y limpieza",
+        help_text=(
+            "Separados por coma, con indicativo (573001234567). Desde estos números el "
+            "agente anota temperaturas de neveras y congeladores y tareas de limpieza "
+            "(módulo Sanidad). El dueño y quienes anotan gastos también pueden hacerlo. "
+            "No da permiso de tocar la carta ni la plata."
+        ),
+    )
     tone_preset = models.CharField(
         max_length=30,
         default=DEFAULT_TONE,
@@ -697,6 +709,22 @@ class AgentSettings(models.Model):
         sin darle lo segundo.
         """
         return _same_number(phone, self.bookkeeping_numbers())
+
+    def sanitary_numbers(self):
+        """Los números que solo anotan temperaturas y limpieza, ya en dígitos."""
+        return _numbers(self.sanitary_phones)
+
+    def can_log_sanitary(self, phone):
+        """True si desde este número se pueden anotar temperaturas y limpieza.
+
+        Cualquiera del equipo puede (dueño, quien anota gastos) más la lista
+        propia, que es para quien trabaja en la barra sin manejar plata.
+        """
+        return (
+            _same_number(phone, self.sanitary_numbers())
+            or self.is_owner(phone)
+            or self.can_keep_books(phone)
+        )
 
     def is_owner(self, phone):
         """True si quien escribe es el dueño.

@@ -97,6 +97,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "agent_name",
             "owner_phones",
             "bookkeeping_phones",
+            "sanitary_phones",
             "tone_preset",
             "tone_presets",
             "tone",
@@ -146,6 +147,10 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
                 )
             palabras.append(palabra)
         return ", ".join(palabras)
+
+    def validate_sanitary_phones(self, value):
+        """Misma normalización que los del dueño: `can_log_sanitary` compara dígitos."""
+        return self.validate_owner_phones(value)
 
     def validate_bookkeeping_phones(self, value):
         """Misma normalización que los del dueño: `can_keep_books` compara dígitos."""

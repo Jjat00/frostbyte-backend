@@ -46,6 +46,7 @@ monto, la fecha y hora, el nombre del remitente, el destinatario y el número de
 extraídos con exactitud. No inventes datos que no se lean.
 - Si es una foto de comida, un menú o un pantallazo de la carta, di qué productos se ven.
 - Si es una captura de una conversación o un pedido, resume qué dice.
+- Si es un termómetro o la pantalla de temperatura de una nevera, di la lectura exacta en °C.
 - Cualquier otra cosa: descríbela en una o dos frases.
 
 Responde SOLO con la descripción, sin preámbulos. Máximo 80 palabras."""
@@ -65,6 +66,9 @@ Escribe los montos en pesos sin decimales (12.500). Si algo no se lee, di "ilegi
 - Si es un comprobante de pago o transferencia (Nequi, Daviplata, Bancolombia, etc.), \
 empieza con "COMPROBANTE DE PAGO:" tal cual y sigue con el monto, la fecha y hora, quién \
 paga, a quién y la referencia.
+- Si es un termómetro o la pantalla de temperatura de una nevera o congelador, empieza \
+con "TERMÓMETRO:" tal cual y sigue con la lectura exacta en °C (con el signo menos si lo \
+tiene). Si no se lee, di "ilegible".
 - Si es otra cosa (comida, una captura, un dibujo), descríbela en una o dos frases.
 
 Responde SOLO con eso, sin preámbulos."""

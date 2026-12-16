@@ -2014,6 +2014,13 @@ def build_tools(contact, turn=None, rol=None):
         )
     # Anotar gastos y compras SÍ toca dinero, y por eso es una lista aparte de
     # la del dueño: Jaime decide desde el panel qué números pueden hacerlo.
+    # Temperaturas y limpieza (Sanidad): todo el equipo, más la lista propia
+    # de quien trabaja en la barra sin tocar la carta ni la plata.
+    if config.can_log_sanitary(contact.phone):
+        from .roles import puede_registrar_sanidad
+        from .sanidad import build_sanitary_tools
+
+        propias += custodiar(build_sanitary_tools(contact), contact, puede_registrar_sanidad)
     if config.can_keep_books(contact.phone):
         from .contabilidad import build_bookkeeping_tools
 
