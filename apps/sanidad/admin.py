@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import (
+    AvisoSanidad,
     DocumentoPersonal,
     EquipoFrio,
     Manipulador,
@@ -13,6 +14,7 @@ from .models import (
 )
 
 for modelo in (
+    AvisoSanidad,
     EquipoFrio,
     RegistroTemperatura,
     TareaLimpieza,

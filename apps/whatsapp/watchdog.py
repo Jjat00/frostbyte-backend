@@ -268,6 +268,13 @@ def _una_vuelta():
         resumenes.barrer(ahora)
     except Exception:
         logger.exception("Error en los resúmenes al dueño")
+    # El recordatorio de Sanidad tras abrir, también aparte
+    try:
+        from apps.sanidad import recordatorios
+
+        recordatorios.barrer(ahora)
+    except Exception:
+        logger.exception("Error en los recordatorios de Sanidad")
 
 
 def _loop():

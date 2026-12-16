@@ -80,8 +80,8 @@ class RegistroLimpiezaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = RegistroLimpieza
-        fields = ["id", "tarea", "tarea_nombre", "area", "observaciones", "quien", "origen", "hecho_en"]
-        read_only_fields = ["origen"]
+        fields = ["id", "tarea", "tarea_nombre", "area", "observaciones", "quien", "origen", "hecho_en", "anotado_en"]
+        read_only_fields = ["origen", "anotado_en"]
         extra_kwargs = {"hecho_en": {"validators": [no_en_el_futuro]}}
 
     def get_quien(self, obj):

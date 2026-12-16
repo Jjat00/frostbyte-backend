@@ -12,7 +12,7 @@ médico es un dato de salud. La app guarda las fechas y avisa los vencimientos;
 el papel va a la carpeta física.
 """
 
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -112,9 +112,27 @@ class Frecuencia(models.TextChoices):
     MENSUAL = "mensual", "Mensual"
 
 
+# El día de trabajo va de 6:00 a. m. a 6:00 a. m. (igual que analítica y los
+# resúmenes al dueño): el local cierra pasada la medianoche, y la temperatura
+# de cierre anotada a la 1 a. m. es la de la noche anterior, no la apertura
+# del día siguiente.
+INICIO_JORNADA = 6
+
+
+def jornada_de(momento=None):
+    """La fecha de la jornada a la que pertenece un instante (hora de Colombia)."""
+    local = timezone.localtime(momento or timezone.now())
+    return (local - timedelta(hours=INICIO_JORNADA)).date()
+
+
+def inicio_jornada(fecha):
+    """Cuándo empieza la jornada de esa fecha: a las 6:00 a. m. de ese día."""
+    return timezone.make_aware(datetime.combine(fecha, time(INICIO_JORNADA)))
+
+
 def inicio_del_periodo(frecuencia, ahora=None):
-    """Desde cuándo cuenta el periodo actual de una tarea (hora de Colombia)."""
-    hoy = timezone.localdate(ahora or timezone.now())
+    """La jornada con la que empieza el periodo actual de una tarea."""
+    hoy = jornada_de(ahora)
     if frecuencia == Frecuencia.SEMANAL:
         inicio = hoy - timedelta(days=hoy.weekday())
     elif frecuencia == Frecuencia.QUINCENAL:
@@ -137,6 +155,8 @@ class TareaLimpieza(models.Model):
     frecuencia = models.CharField(max_length=20, choices=Frecuencia.choices, default=Frecuencia.DIARIA)
     orden = models.PositiveSmallIntegerField(default=0)
     activa = models.BooleanField(default=True)
+    # Desde cuándo existe: una tarea nueva no cuenta como atrasada antes.
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         verbose_name = "Tarea de limpieza"
@@ -156,6 +176,8 @@ class RegistroLimpieza(models.Model):
     hecho_por_nombre = models.CharField(max_length=120, blank=True)
     origen = models.CharField(max_length=20, choices=Origen.choices, default=Origen.PANEL)
     hecho_en = models.DateTimeField(default=timezone.now)
+    # Cuándo se anotó: si es días después de hecho_en, se anotó tarde.
+    anotado_en = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         verbose_name = "Registro de limpieza"
@@ -278,3 +300,30 @@ class RegistroMantenimiento(models.Model):
         verbose_name = "Registro de mantenimiento"
         verbose_name_plural = "Registros de mantenimiento"
         ordering = ["-fecha", "-id"]
+
+
+class AvisoSanidad(models.Model):
+    """Recordatorio de Sanidad ya enviado a la barra (ver recordatorios.py).
+
+    Uno por jornada y tipo: el vigía revisa cada minuto si toca, y un
+    reinicio justo después de enviar no puede mandarlo otra vez.
+    """
+
+    class Tipo(models.TextChoices):
+        APERTURA = "apertura", "Al abrir"
+        CIERRE = "cierre", "Al cerrar"
+
+    jornada = models.DateField()
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    texto = models.TextField(blank=True)
+    enviado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Recordatorio de Sanidad enviado"
+        verbose_name_plural = "Recordatorios de Sanidad enviados"
+        constraints = [
+            models.UniqueConstraint(fields=["jornada", "tipo"], name="aviso_sanidad_uno_por_jornada")
+        ]
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} {self.jornada}"

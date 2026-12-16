@@ -75,6 +75,13 @@ class SanidadPorChat(TestCase):
         self.assertEqual(reg.registrado_por_nombre, "Lili")
         self.assertNotIn("FUERA", respuesta)
 
+    def test_a_la_1_am_sin_momento_es_cierre(self):
+        tool = self._tools(self.barra)["anotar_temperatura"]
+        madrugada = timezone.make_aware(datetime(2026, 12, 17, 1, 0))
+        with patch("apps.whatsapp.sanidad.timezone.now", return_value=madrugada):
+            tool.invoke({"temperatura": 4})
+        self.assertEqual(RegistroTemperatura.objects.get().momento, "cierre")
+
     def test_fuera_de_rango_pide_y_guarda_la_accion_en_el_mismo_registro(self):
         tool = self._tools(self.barra)["anotar_temperatura"]
         self.assertIn("FUERA DE RANGO", tool.invoke({"temperatura": 9}))

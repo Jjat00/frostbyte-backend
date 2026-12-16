@@ -241,6 +241,10 @@ class OrderViewSet(viewsets.ModelViewSet):
                     from apps.whatsapp.resumenes import enviar_cierre
 
                     transaction.on_commit(lambda: enviar_cierre(evento))
+                    # Y a la barra, lo que falte anotar de Sanidad antes de irse
+                    from apps.sanidad.recordatorios import al_cerrar
+
+                    transaction.on_commit(lambda: al_cerrar(evento))
 
         return Response({
             "is_open": cfg.is_open,

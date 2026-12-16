@@ -98,6 +98,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "owner_phones",
             "bookkeeping_phones",
             "sanitary_phones",
+            "sanitary_reminders",
             "tone_preset",
             "tone_presets",
             "tone",

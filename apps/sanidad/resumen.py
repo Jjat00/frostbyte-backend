@@ -20,6 +20,8 @@ from .models import (
     SesionCapacitacion,
     TareaLimpieza,
     inicio_del_periodo,
+    inicio_jornada,
+    jornada_de,
 )
 
 HORAS_CAPACITACION_AL_ANO = Decimal("10")
@@ -28,13 +30,13 @@ VENCIMIENTO_INSUMOS_DIAS = 15
 
 
 def _inicio(fecha):
-    return timezone.make_aware(datetime.combine(fecha, time.min))
+    return inicio_jornada(fecha)
 
 
 def temperaturas_de_hoy(ahora=None):
     """Por equipo activo: si ya se anotó al abrir y al cerrar hoy."""
     ahora = ahora or timezone.now()
-    desde = _inicio(timezone.localdate(ahora))
+    desde = _inicio(jornada_de(ahora))
     filas = []
     for equipo in EquipoFrio.objects.filter(activo=True):
         registros = list(
@@ -161,9 +163,101 @@ def fuera_de_rango_sin_accion(ahora=None):
     ]
 
 
+# Hasta cuántas jornadas atrás se muestran los huecos.
+DIAS_ATRASO = 7
+
+
+def _jornadas_abiertas(desde, hasta):
+    """Jornadas en que el local abrió, si el panel lleva el registro.
+
+    Si en el último mes nadie abrió ni cerró desde el panel, no hay con qué
+    saberlo: cuentan todas (None).
+    """
+    from apps.orders.models import StoreStatusEvent
+
+    mes_atras = _inicio(hasta) - timedelta(days=30)
+    if not StoreStatusEvent.objects.filter(created_at__gte=mes_atras).exists():
+        return None
+    abiertas = StoreStatusEvent.objects.filter(
+        is_open=True, created_at__gte=_inicio(desde), created_at__lt=_inicio(hasta + timedelta(days=1))
+    ).values_list("created_at", flat=True)
+    return {jornada_de(m) for m in abiertas}
+
+
+def atrasos(ahora=None):
+    """Lo que quedó sin anotar en las últimas jornadas, ya cerradas.
+
+    Temperaturas: por jornada y equipo, los momentos que faltaron. Limpieza:
+    las tareas que no se hicieron en su periodo anterior (ayer para las
+    diarias, la semana pasada para las semanales...). Solo cuenta desde que
+    existe el equipo o la tarea, y solo las jornadas en que el local abrió.
+    """
+    ahora = ahora or timezone.now()
+    hoy = jornada_de(ahora)
+    primera = hoy - timedelta(days=DIAS_ATRASO)
+    abiertas = _jornadas_abiertas(primera, hoy - timedelta(days=1))
+
+    def abrio(dia):
+        return abiertas is None or dia in abiertas
+
+    temperaturas = []
+    for equipo in EquipoFrio.objects.filter(activo=True):
+        desde = max(primera, jornada_de(equipo.created_at) + timedelta(days=1))
+        regs = equipo.registros.filter(registrado_en__gte=_inicio(desde), registrado_en__lt=_inicio(hoy))
+        hechos = {}
+        for r in regs:
+            hechos.setdefault(jornada_de(r.registrado_en), set()).add(r.momento)
+        dia = desde
+        while dia < hoy:
+            if abrio(dia):
+                momentos = hechos.get(dia, set())
+                faltan = [
+                    m for m in (RegistroTemperatura.Momento.APERTURA, RegistroTemperatura.Momento.CIERRE)
+                    if m not in momentos
+                ]
+                if faltan:
+                    temperaturas.append(
+                        {"jornada": dia, "equipo_id": equipo.id, "equipo": equipo.nombre, "faltan": faltan}
+                    )
+            dia += timedelta(days=1)
+
+    limpieza = []
+    for tarea in TareaLimpieza.objects.filter(activa=True):
+        creada = jornada_de(tarea.created_at)
+        if tarea.frecuencia == "diaria":
+            periodos = [(d, d) for d in (hoy - timedelta(days=n) for n in range(DIAS_ATRASO, 0, -1))]
+        else:
+            inicio_actual = inicio_del_periodo(tarea.frecuencia, _inicio(hoy))
+            inicio_anterior = inicio_del_periodo(tarea.frecuencia, _inicio(inicio_actual - timedelta(days=1)))
+            periodos = [(inicio_anterior, inicio_actual - timedelta(days=1))]
+        for desde, hasta in periodos:
+            # Un periodo que empezó antes de crear la tarea no se le cobra
+            if desde <= creada:
+                continue
+            if tarea.frecuencia == "diaria" and not abrio(desde):
+                continue
+            hecha = tarea.registros.filter(
+                hecho_en__gte=_inicio(desde), hecho_en__lt=_inicio(hasta + timedelta(days=1))
+            ).exists()
+            if not hecha:
+                limpieza.append({
+                    "tarea_id": tarea.id,
+                    "area": tarea.area,
+                    "nombre": tarea.nombre,
+                    "frecuencia": tarea.frecuencia,
+                    "desde": desde,
+                    "hasta": hasta,
+                })
+    temperaturas.sort(key=lambda f: (f["jornada"], f["equipo"]), reverse=True)
+    limpieza.sort(key=lambda f: (f["hasta"], f["area"], f["nombre"]), reverse=True)
+    return {"temperaturas": temperaturas, "limpieza": limpieza}
+
+
 def resumen(ahora=None):
     return {
+        "jornada": jornada_de(ahora),
         "temperaturas_hoy": temperaturas_de_hoy(ahora),
+        "atrasos": atrasos(ahora),
         "fuera_de_rango_sin_accion": fuera_de_rango_sin_accion(ahora),
         "limpieza_pendiente": limpieza_pendiente(ahora),
         "personal": personal(ahora),

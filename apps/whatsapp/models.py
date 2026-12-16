@@ -605,6 +605,14 @@ class AgentSettings(models.Model):
             "No da permiso de tocar la carta ni la plata."
         ),
     )
+    sanitary_reminders = models.BooleanField(
+        default=True,
+        verbose_name="Recordar temperaturas y limpieza",
+        help_text=(
+            "Frosty les escribe a los números de Sanidad una hora después de abrir si falta "
+            "la temperatura de apertura, y al cerrar si falta la de cierre o la limpieza del día."
+        ),
+    )
     tone_preset = models.CharField(
         max_length=30,
         default=DEFAULT_TONE,

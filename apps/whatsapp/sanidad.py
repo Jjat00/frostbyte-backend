@@ -14,6 +14,7 @@ from langchain_core.tools import tool
 
 from apps.sanidad import resumen as calculos
 from apps.sanidad.models import (
+    INICIO_JORNADA,
     EquipoFrio,
     Origen,
     RegistroLimpieza,
@@ -29,7 +30,8 @@ MUTATING = {"anotar_temperatura", "anotar_limpieza"}
 # Más allá de esto casi seguro es un error de dedo o de unidades.
 TEMP_MIN, TEMP_MAX = Decimal("-40"), Decimal("30")
 
-# Antes de esta hora (Colombia) un registro sin momento es "al abrir".
+# Entre las 6 a. m. y esta hora (Colombia) un registro sin momento es "al
+# abrir"; después, y hasta las 6 a. m. del día siguiente, "al cerrar".
 HORA_CORTE = 15
 
 # Hasta cuándo quien anotó una lectura fuera de rango completa qué hizo.
@@ -128,7 +130,7 @@ def build_sanitary_tools(contact):
         if momento not in RegistroTemperatura.Momento.values:
             momento = (
                 RegistroTemperatura.Momento.APERTURA
-                if timezone.localtime(ahora).hour < HORA_CORTE
+                if INICIO_JORNADA <= timezone.localtime(ahora).hour < HORA_CORTE
                 else RegistroTemperatura.Momento.CIERRE
             )
         registro = RegistroTemperatura.objects.create(

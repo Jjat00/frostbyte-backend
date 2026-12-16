@@ -481,6 +481,10 @@ OWNER_REPORTS_ENABLED = os.getenv('OWNER_REPORTS_ENABLED', 'False').lower() == '
 WHATSAPP_REPORT_TEMPLATE_DAY = os.getenv('WHATSAPP_REPORT_TEMPLATE_DAY', 'reporte_cierre_dia')
 WHATSAPP_REPORT_TEMPLATE_PERIOD = os.getenv('WHATSAPP_REPORT_TEMPLATE_PERIOD', 'resumen_periodo')
 WHATSAPP_REPORT_TEMPLATE_LANGUAGE = os.getenv('WHATSAPP_REPORT_TEMPLATE_LANGUAGE', 'es')
+# Recordatorios de Sanidad a la barra (apps/sanidad/recordatorios.py). Apagados
+# por defecto: en local, el .env tiene las credenciales reales de Kapso.
+SANIDAD_RECORDATORIOS_ENABLED = os.getenv('SANIDAD_RECORDATORIOS_ENABLED', 'False').lower() == 'true'
+WHATSAPP_SANIDAD_TEMPLATE = os.getenv('WHATSAPP_SANIDAD_TEMPLATE', 'recordatorio_sanidad')
 # Plantilla de una variable con la que sale un aviso al dueño que Meta rechazó
 # por la ventana de 24 h cerrada (apps/whatsapp/rechazos.py).
 WHATSAPP_OWNER_ALERT_TEMPLATE = os.getenv('WHATSAPP_OWNER_ALERT_TEMPLATE', 'aviso_dueno')
