@@ -46,6 +46,7 @@ urlpatterns = [
     path('api/v1/whatsapp/', include('apps.whatsapp.urls')),
     # Reservas (mesas, grupos y Sala VIP)
     path('api/v1/reservations/', include('apps.reservations.urls')),
+    path('api/v1/sanidad/', include('apps.sanidad.urls')),
 ]
 
 # Servir archivos media en desarrollo

@@ -20,6 +20,7 @@ def apply_business_filter(queryset, request, lookup="business__slug"):
         queryset = queryset.filter(**{lookup: business_slug})
     return queryset
 from .serializers import (
+    PurchaseOrderItemReceptionSerializer,
     UnitOfMeasureSerializer,
     RawMaterialSerializer,
     RawMaterialListSerializer,
@@ -616,6 +617,23 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         item.save()
         order.calculate_totals()
 
+        return Response(PurchaseOrderItemSerializer(item).data)
+
+    @action(detail=True, methods=["patch"], url_path="items/(?P<item_id>[^/.]+)/recepcion")
+    def reception_item(self, request, pk=None, item_id=None):
+        """Anotar lo que se revisó al recibir el insumo (lote, vencimiento, INVIMA...).
+
+        Va aparte de update_item porque no toca stock ni precios: es la
+        planilla de recepción que pide la Res. 2674 de 2013, art. 16.
+        """
+        order = self.get_object()
+        try:
+            item = order.items.get(id=item_id)
+        except PurchaseOrderItem.DoesNotExist:
+            return Response({"error": "Item no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+        serializer = PurchaseOrderItemReceptionSerializer(item, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.save(recibido_en=item.recibido_en or timezone.now())
         return Response(PurchaseOrderItemSerializer(item).data)
 
     @action(detail=True, methods=["delete"], url_path="items/(?P<item_id>[^/.]+)")

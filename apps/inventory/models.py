@@ -279,6 +279,19 @@ class PurchaseOrderItem(models.Model):
     )
     notes = models.TextField(blank=True, verbose_name="Notas")
     is_purchased = models.BooleanField(default=False, verbose_name="Comprado")
+    # Recepción de materias primas (Res. 2674 de 2013, art. 16): lo que se
+    # revisa cuando llega el pedido. Sale en la planilla de recepción de Sanidad.
+    lote = models.CharField(max_length=60, blank=True, verbose_name="Lote")
+    fecha_vencimiento = models.DateField(null=True, blank=True, verbose_name="Fecha de vencimiento")
+    registro_invima = models.CharField(max_length=60, blank=True, verbose_name="Registro INVIMA")
+    temperatura_recepcion = models.DecimalField(
+        max_digits=4, decimal_places=1, null=True, blank=True, verbose_name="Temperatura al recibir (°C)"
+    )
+    empaque_ok = models.BooleanField(null=True, blank=True, verbose_name="Empaque en buen estado")
+    aceptado = models.BooleanField(null=True, blank=True, verbose_name="Aceptado")
+    recibido_por = models.CharField(max_length=120, blank=True, verbose_name="Recibido por")
+    recibido_en = models.DateTimeField(null=True, blank=True, verbose_name="Revisado al recibir")
+    observaciones_recepcion = models.TextField(blank=True, verbose_name="Observaciones de recepción")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

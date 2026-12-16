@@ -157,8 +157,17 @@ class PurchaseOrderItemSerializer(serializers.ModelSerializer):
             "supplier",
             "notes",
             "is_purchased",
+            "lote",
+            "fecha_vencimiento",
+            "registro_invima",
+            "temperatura_recepcion",
+            "empaque_ok",
+            "aceptado",
+            "recibido_por",
+            "recibido_en",
+            "observaciones_recepcion",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = ["id", "recibido_en"]
 
 
 class PurchaseOrderItemCreateSerializer(serializers.ModelSerializer):
@@ -253,6 +262,23 @@ class PurchaseOrderItemUpdateSerializer(serializers.Serializer):
     quantity_purchased = serializers.DecimalField(max_digits=10, decimal_places=2)
     actual_unit_price = serializers.DecimalField(max_digits=10, decimal_places=2)
     supplier = serializers.CharField(required=False, allow_blank=True)
+
+
+class PurchaseOrderItemReceptionSerializer(serializers.ModelSerializer):
+    """Lo que se revisa al recibir un insumo (planilla de recepción de Sanidad)."""
+
+    class Meta:
+        model = PurchaseOrderItem
+        fields = [
+            "lote",
+            "fecha_vencimiento",
+            "registro_invima",
+            "temperatura_recepcion",
+            "empaque_ok",
+            "aceptado",
+            "recibido_por",
+            "observaciones_recepcion",
+        ]
 
 
 class GenerateShoppingListSerializer(serializers.Serializer):
