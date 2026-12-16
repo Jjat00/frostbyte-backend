@@ -168,20 +168,37 @@ DIAS_ATRASO = 7
 
 
 def _jornadas_abiertas(desde, hasta):
-    """Jornadas en que el local abrió, si el panel lleva el registro.
+    """Jornadas en que el local estuvo abierto según el panel (abrir y cerrar).
 
-    Si en el último mes nadie abrió ni cerró desde el panel, no hay con qué
-    saberlo: cuentan todas (None).
+    Sin ese registro no se afirma que hubo atraso: un día sin aperturas
+    anotadas no cuenta. Una apertura sin cierre deja abiertas las jornadas
+    siguientes hasta que se cierre (o hasta `hasta`).
     """
     from apps.orders.models import StoreStatusEvent
 
-    mes_atras = _inicio(hasta) - timedelta(days=30)
-    if not StoreStatusEvent.objects.filter(created_at__gte=mes_atras).exists():
-        return None
-    abiertas = StoreStatusEvent.objects.filter(
-        is_open=True, created_at__gte=_inicio(desde), created_at__lt=_inicio(hasta + timedelta(days=1))
-    ).values_list("created_at", flat=True)
-    return {jornada_de(m) for m in abiertas}
+    inicio, fin = _inicio(desde), _inicio(hasta + timedelta(days=1))
+    previo = StoreStatusEvent.objects.filter(created_at__lt=inicio).order_by("-created_at").first()
+    eventos = list(
+        StoreStatusEvent.objects.filter(created_at__gte=inicio, created_at__lt=fin).order_by("created_at")
+    )
+    dias = set()
+    abierto_desde = inicio if previo is not None and previo.is_open else None
+    for evento in eventos:
+        if evento.is_open and abierto_desde is None:
+            abierto_desde = evento.created_at
+        elif not evento.is_open and abierto_desde is not None:
+            dias.update(_jornadas_entre(abierto_desde, evento.created_at))
+            abierto_desde = None
+    if abierto_desde is not None:
+        dias.update(_jornadas_entre(abierto_desde, fin - timedelta(seconds=1)))
+    return {d for d in dias if desde <= d <= hasta}
+
+
+def _jornadas_entre(desde, hasta):
+    dia, ultimo = jornada_de(desde), jornada_de(hasta)
+    while dia <= ultimo:
+        yield dia
+        dia += timedelta(days=1)
 
 
 def atrasos(ahora=None):
@@ -195,10 +212,15 @@ def atrasos(ahora=None):
     ahora = ahora or timezone.now()
     hoy = jornada_de(ahora)
     primera = hoy - timedelta(days=DIAS_ATRASO)
-    abiertas = _jornadas_abiertas(primera, hoy - timedelta(days=1))
+    # Hasta dos meses atrás: el periodo anterior de una tarea mensual empieza
+    # antes de los 7 días que se muestran de temperaturas y diarias.
+    abiertas = _jornadas_abiertas(hoy - timedelta(days=62), hoy - timedelta(days=1))
 
     def abrio(dia):
-        return abiertas is None or dia in abiertas
+        return dia in abiertas
+
+    def abrio_entre(desde, hasta):
+        return any(desde <= d <= hasta for d in abiertas)
 
     temperaturas = []
     for equipo in EquipoFrio.objects.filter(activo=True):
@@ -234,7 +256,7 @@ def atrasos(ahora=None):
             # Un periodo que empezó antes de crear la tarea no se le cobra
             if desde <= creada:
                 continue
-            if tarea.frecuencia == "diaria" and not abrio(desde):
+            if not abrio_entre(desde, hasta):
                 continue
             hecha = tarea.registros.filter(
                 hecho_en__gte=_inicio(desde), hecho_en__lt=_inicio(hasta + timedelta(days=1))
@@ -250,7 +272,7 @@ def atrasos(ahora=None):
                 })
     temperaturas.sort(key=lambda f: (f["jornada"], f["equipo"]), reverse=True)
     limpieza.sort(key=lambda f: (f["hasta"], f["area"], f["nombre"]), reverse=True)
-    return {"temperaturas": temperaturas, "limpieza": limpieza}
+    return {"temperaturas": temperaturas, "limpieza": limpieza, "sin_registro_de_aperturas": not abiertas}
 
 
 def resumen(ahora=None):

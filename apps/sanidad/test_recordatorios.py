@@ -50,7 +50,29 @@ class Atrasos(TestCase):
         TareaLimpieza.objects.update(created_at=hora(1, 12))
         self.diaria = TareaLimpieza.objects.filter(frecuencia="diaria").first()
 
+    def abrir_todos_los_dias(self, desde=1, hasta=15):
+        for d in range(desde, hasta + 1):
+            StoreStatusEvent.objects.create(is_open=True, created_at=hora(d, 16))
+            StoreStatusEvent.objects.create(is_open=False, created_at=hora(d, 23))
+
+    def test_sin_registro_de_aperturas_no_hay_atrasos(self):
+        r = calculos.atrasos(hora(16, 12))
+        self.assertEqual((r["temperaturas"], r["limpieza"]), ([], []))
+        self.assertTrue(r["sin_registro_de_aperturas"])
+
+    def test_semana_cerrada_no_debe_la_limpieza_semanal(self):
+        self.abrir_todos_los_dias(1, 6)
+        semanal = TareaLimpieza.objects.get(nombre="Máquina de hielo")
+        filas = [f for f in calculos.atrasos(hora(16, 12))["limpieza"] if f["tarea_id"] == semanal.id]
+        self.assertEqual(filas, [])
+
+    def test_abierto_desde_antes_cuenta(self):
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(1, 16))  # nunca se cerró
+        r = calculos.atrasos(hora(16, 12))
+        self.assertTrue(r["temperaturas"])
+
     def test_dias_sin_temperatura_y_limpieza(self):
+        self.abrir_todos_los_dias()
         ahora = hora(16, 12)
         RegistroTemperatura.objects.create(equipo=self.nevera, temperatura=4, momento="apertura", registrado_en=hora(15, 9))
         RegistroTemperatura.objects.create(equipo=self.nevera, temperatura=4, momento="cierre", registrado_en=hora(16, 1))
@@ -75,6 +97,7 @@ class Atrasos(TestCase):
         )
 
     def test_semanal_de_la_semana_pasada(self):
+        self.abrir_todos_los_dias()
         semanal = TareaLimpieza.objects.get(nombre="Máquina de hielo")
         filas = [f for f in calculos.atrasos(hora(16, 12))["limpieza"] if f["tarea_id"] == semanal.id]
         self.assertEqual([(f["desde"], f["hasta"]) for f in filas], [(date(2026, 12, 7), date(2026, 12, 13))])
@@ -132,6 +155,67 @@ class Recordatorios(TestCase):
         self.assertIn("temperatura al cerrar", mensaje)
         self.assertIn("limpieza de", mensaje)
         self.assertEqual(AvisoSanidad.objects.get().jornada, date(2026, 12, 16))
+
+    def test_si_falla_se_reintenta_solo_a_quien_falto(self, plantilla, texto):
+        config = AgentSettings.load()
+        config.sanitary_phones = f"{BARRA},573001112233"
+        config.save()
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 16))
+        plantilla.side_effect = lambda pn, numero, *a: {"ok": True} if numero == BARRA else None
+        texto.return_value = None
+        recordatorios.barrer(hora(16, 17, 1))
+        aviso = AvisoSanidad.objects.get()
+        self.assertEqual((aviso.estado, aviso.entregados), ("fallido", BARRA))
+        plantilla.reset_mock()
+        recordatorios.barrer(hora(16, 17, 5))  # antes de 10 min: no
+        plantilla.assert_not_called()
+        plantilla.side_effect = None
+        plantilla.return_value = {"ok": True}
+        recordatorios.barrer(hora(16, 17, 12))
+        self.assertEqual([c.args[1] for c in plantilla.call_args_list], ["573001112233"])
+        self.assertEqual(AvisoSanidad.objects.get().estado, "enviado")
+        recordatorios.barrer(hora(16, 17, 30))
+        self.assertEqual(plantilla.call_count, 1)
+
+    def test_maximo_tres_intentos(self, plantilla, texto):
+        plantilla.return_value = None
+        texto.return_value = None
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 16))
+        for minuto in (1, 12, 23, 34, 45):
+            recordatorios.barrer(hora(16, 17, minuto))
+        self.assertEqual(plantilla.call_count, 3)
+
+    def test_envio_que_quedo_a_medias_se_retoma(self, plantilla, texto):
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 16))
+        AvisoSanidad.objects.create(jornada=date(2026, 12, 16), tipo="apertura", intentos=1, intentado_en=hora(16, 17))
+        recordatorios.barrer(hora(16, 17, 5))
+        plantilla.assert_not_called()
+        recordatorios.barrer(hora(16, 17, 15))
+        plantilla.assert_called_once()
+
+    def test_reapertura_cuenta_desde_la_nueva(self, plantilla, texto):
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 10))
+        StoreStatusEvent.objects.create(is_open=False, created_at=hora(16, 10, 20))
+        StoreStatusEvent.objects.create(is_open=True, created_at=hora(16, 17))
+        recordatorios.barrer(hora(16, 17, 30))
+        plantilla.assert_not_called()
+        recordatorios.barrer(hora(16, 18, 1))
+        plantilla.assert_called_once()
+
+    def test_cierre_fallido_se_reintenta_en_la_hora_siguiente(self, plantilla, texto):
+        plantilla.return_value = None
+        texto.return_value = None
+        evento = StoreStatusEvent.objects.create(is_open=False, created_at=hora(17, 1))
+        with patch("apps.sanidad.recordatorios.close_old_connections"), patch(
+            "apps.sanidad.recordatorios.threading.Thread"
+        ) as hilo, patch("django.utils.timezone.now", return_value=hora(17, 1)):
+            hilo.side_effect = lambda target, **kw: type("H", (), {"start": lambda self: target()})()
+            recordatorios.al_cerrar(evento)
+        plantilla.return_value = {"ok": True}
+        with patch("django.utils.timezone.now", return_value=hora(17, 1, 12)):
+            recordatorios.barrer(hora(17, 1, 12))
+        self.assertEqual(AvisoSanidad.objects.get().estado, "enviado")
+        self.assertIn("temperatura al cerrar", plantilla.call_args.args[4][0])
 
     def test_plantilla_rechazada_va_como_texto(self, plantilla, texto):
         plantilla.return_value = None

@@ -16,8 +16,9 @@ aprobada por Meta (WHATSAPP_SANIDAD_TEMPLATE, un parámetro con la lista); si
 la plantilla falla, se intenta como texto libre, que llega si la ventana
 está abierta.
 
-AvisoSanidad guarda lo enviado (uno por jornada y tipo): ni un reinicio ni un
-segundo cierre en la misma noche lo repiten. Apagado por defecto
+AvisoSanidad reserva el envío (uno por jornada y tipo) y guarda a quién le
+llegó: ni un reinicio ni un segundo cierre en la misma noche lo repiten, y si
+Kapso falla se reintenta (hasta 3 veces, cada 10 minutos) solo a quien faltó. Apagado por defecto
 (SANIDAD_RECORDATORIOS_ENABLED): en local el .env tiene las credenciales de
 Kapso y cada prueba le escribiría a la barra. Además se puede apagar desde
 la configuración de Frosty (sanitary_reminders).
@@ -28,17 +29,22 @@ import threading
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import IntegrityError, close_old_connections
+from django.db import IntegrityError, close_old_connections, transaction
 from django.utils import timezone
 
 from . import resumen as calculos
-from .models import AvisoSanidad, Frecuencia, TareaLimpieza, inicio_jornada, jornada_de
+from .models import AvisoSanidad, Frecuencia, TareaLimpieza, jornada_de
 
 logger = logging.getLogger(__name__)
 
 ESPERA_TRAS_ABRIR = timedelta(hours=1)
 # Pasado esto desde la apertura, ya no se manda el de apertura: llegaría tarde.
 LIMITE_TRAS_ABRIR = timedelta(hours=4)
+# Un envío que falló se reintenta cada tanto, pocas veces, y el de cierre solo
+# durante la hora siguiente (después ya se fueron).
+ESPERA_REINTENTO = timedelta(minutes=10)
+MAX_INTENTOS = 3
+VENTANA_CIERRE = timedelta(hours=1)
 
 # Texto de la plantilla tal como se registra en Meta (categoría Utilidad).
 # El respaldo en texto libre usa el mismo. Si se cambia aquí, hay que
@@ -80,63 +86,119 @@ def faltantes(tipo, ahora=None):
     return "; ".join(partes)
 
 
-def _enviar(config, texto):
+def _enviar(config, aviso):
+    """Manda el aviso a quien todavía no lo recibió. Deja el estado al día."""
     from apps.whatsapp import kapso
 
-    numeros = sorted(config.sanitary_numbers())
     ids = settings.KAPSO_PHONE_NUMBER_IDS
-    if not numeros or not ids:
-        return False
-    algun_ok = False
-    for numero in numeros:
+    entregados = {n for n in aviso.entregados.split(",") if n}
+    faltan = [n for n in sorted(config.sanitary_numbers()) if n not in entregados]
+    for numero in faltan if ids else []:
         ok = kapso.send_template(
             ids[0], numero, settings.WHATSAPP_SANIDAD_TEMPLATE,
-            settings.WHATSAPP_REPORT_TEMPLATE_LANGUAGE, [texto],
+            settings.WHATSAPP_REPORT_TEMPLATE_LANGUAGE, [aviso.texto],
         )
         if not ok:
             logger.warning("Plantilla de Sanidad falló; se intenta como texto libre")
-            ok = kapso.send_text(ids[0], numero, TEMPLATE_TEXT.replace("{{1}}", texto))
-        algun_ok = algun_ok or bool(ok)
-    return algun_ok
+            ok = kapso.send_text(ids[0], numero, TEMPLATE_TEXT.replace("{{1}}", aviso.texto))
+        if ok:
+            entregados.add(numero)
+    completo = bool(ids) and all(n in entregados for n in config.sanitary_numbers())
+    aviso.entregados = ",".join(sorted(entregados))
+    aviso.estado = AvisoSanidad.Estado.ENVIADO if completo else AvisoSanidad.Estado.FALLIDO
+    aviso.save(update_fields=["entregados", "estado"])
+    return completo
 
 
-def _avisar(config, tipo, ahora):
-    """Manda el recordatorio si falta algo y no se ha mandado en la jornada."""
-    texto = faltantes(tipo, ahora)
+def _reservar(jornada, tipo, texto, ahora):
+    """La fila del envío, si este proceso es el que debe mandarlo; si no, None.
+
+    Nueva: se crea (única). Fallida, o "enviando" hace rato (el proceso que la
+    tomó murió): se toma de nuevo con un update condicionado, que solo gana un
+    proceso. Enviada, o con todos los intentos gastados: no.
+    """
+    try:
+        with transaction.atomic():
+            return AvisoSanidad.objects.create(
+                jornada=jornada, tipo=tipo, texto=texto, intentos=1, intentado_en=ahora
+            )
+    except IntegrityError:
+        pass
+    aviso = AvisoSanidad.objects.filter(jornada=jornada, tipo=tipo).first()
+    if aviso is None or aviso.estado == AvisoSanidad.Estado.ENVIADO or aviso.intentos >= MAX_INTENTOS:
+        return None
+    if ahora - aviso.intentado_en < ESPERA_REINTENTO:
+        return None
+    tomada = AvisoSanidad.objects.filter(
+        pk=aviso.pk, estado=aviso.estado, intentos=aviso.intentos
+    ).update(estado=AvisoSanidad.Estado.ENVIANDO, intentos=aviso.intentos + 1, intentado_en=ahora, texto=texto)
+    if not tomada:
+        return None
+    aviso.refresh_from_db()
+    return aviso
+
+
+def _avisar(config, tipo, momento, ahora=None):
+    """Manda el recordatorio si falta algo y no ha llegado en la jornada.
+
+    momento: el instante cuya jornada se revisa (el cierre, para el de
+    cierre); ahora: cuándo se intenta.
+    """
+    ahora = ahora or momento
+    texto = faltantes(tipo, momento)
     if not texto or not config.sanitary_numbers():
         return False
-    jornada = jornada_de(ahora)
-    if AvisoSanidad.objects.filter(jornada=jornada, tipo=tipo).exists():
+    aviso = _reservar(jornada_de(momento), tipo, texto, ahora)
+    if aviso is None:
         return False
-    try:
-        # La fila va antes del envío: si dos procesos llegan a la vez, uno solo manda
-        AvisoSanidad.objects.create(jornada=jornada, tipo=tipo, texto=texto)
-    except IntegrityError:
-        return False
-    return _enviar(config, texto)
+    return _enviar(config, aviso)
+
+
+def _apertura_vigente(ahora):
+    """La apertura del estado abierto actual, o None si el local está cerrado."""
+    from apps.orders.models import StoreStatusEvent
+
+    ultimo = StoreStatusEvent.objects.filter(created_at__lte=ahora).order_by("-created_at").first()
+    if ultimo is None or not ultimo.is_open:
+        return None
+    # Varios "abrir" seguidos sin cerrar: cuenta el primero de esa racha
+    cierre_previo = (
+        StoreStatusEvent.objects.filter(is_open=False, created_at__lt=ultimo.created_at)
+        .order_by("-created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    racha = StoreStatusEvent.objects.filter(is_open=True, created_at__lte=ahora)
+    if cierre_previo is not None:
+        racha = racha.filter(created_at__gt=cierre_previo)
+    return racha.order_by("created_at").first()
 
 
 def barrer(ahora=None):
-    """El de apertura: una hora después de abrir, si falta alguna temperatura."""
-    from apps.orders.models import StoreStatusEvent
+    """Cada minuto, desde el vigía.
 
+    - Apertura: una hora después de la apertura vigente (la de ahora, no la
+      primera del día si se cerró y se volvió a abrir), si falta alguna
+      temperatura de apertura y no se ha enviado en la jornada.
+    - Reintento del de cierre que falló, durante la hora siguiente al cierre.
+    """
     config = _activos()
     if config is None:
         return
     ahora = ahora or timezone.now()
-    jornada = jornada_de(ahora)
-    ultimo = StoreStatusEvent.objects.filter(created_at__lte=ahora).order_by("-created_at").first()
-    if ultimo is None or not ultimo.is_open:
-        return
-    apertura = (
-        StoreStatusEvent.objects.filter(is_open=True, created_at__gte=inicio_jornada(jornada))
-        .order_by("created_at")
+    apertura = _apertura_vigente(ahora)
+    if apertura is not None and apertura.created_at + ESPERA_TRAS_ABRIR <= ahora < apertura.created_at + LIMITE_TRAS_ABRIR:
+        _avisar(config, AvisoSanidad.Tipo.APERTURA, ahora)
+
+    pendiente = (
+        AvisoSanidad.objects.filter(tipo=AvisoSanidad.Tipo.CIERRE, enviado_en__gte=ahora - VENTANA_CIERRE)
+        .exclude(estado=AvisoSanidad.Estado.ENVIADO)
+        .order_by("-enviado_en")
         .first()
     )
-    if apertura is None:
-        return
-    if apertura.created_at + ESPERA_TRAS_ABRIR <= ahora < apertura.created_at + LIMITE_TRAS_ABRIR:
-        _avisar(config, AvisoSanidad.Tipo.APERTURA, ahora)
+    if pendiente is not None:
+        # Lo que faltaba de esa jornada, mirado a la hora del cierre
+        _avisar(config, AvisoSanidad.Tipo.CIERRE, pendiente.enviado_en, ahora)
 
 
 def al_cerrar(evento):

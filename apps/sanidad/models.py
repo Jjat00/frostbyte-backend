@@ -313,9 +313,21 @@ class AvisoSanidad(models.Model):
         APERTURA = "apertura", "Al abrir"
         CIERRE = "cierre", "Al cerrar"
 
+    class Estado(models.TextChoices):
+        ENVIANDO = "enviando", "Enviando"
+        ENVIADO = "enviado", "Enviado"
+        FALLIDO = "fallido", "Falló"
+
     jornada = models.DateField()
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     texto = models.TextField(blank=True)
+    # La fila reserva el envío (única por jornada y tipo); el estado dice si
+    # llegó. Uno fallido, o uno que quedó "enviando" porque el proceso murió,
+    # se reintenta en el siguiente barrido, solo a quien no le llegó.
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.ENVIANDO)
+    entregados = models.CharField(max_length=300, blank=True, default="")
+    intentos = models.PositiveSmallIntegerField(default=0)
+    intentado_en = models.DateTimeField(default=timezone.now)
     enviado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
