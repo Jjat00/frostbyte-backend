@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.db.models import Q
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -156,7 +157,8 @@ class MantenimientoViewSet(SinPaginar, viewsets.ModelViewSet):
 class RegistroMantenimientoViewSet(SinPaginar, viewsets.ModelViewSet):
     queryset = RegistroMantenimiento.objects.select_related("mantenimiento")
     serializer_class = RegistroMantenimientoSerializer
-    permission_classes = [StaffLeeAdminEscribe]
+    # Probar la alarma o recibir al fumigador lo hace quien esté en el local
+    permission_classes = [StaffAnotaAdminCorrige]
 
     def perform_create(self, serializer):
         serializer.save(registrado_por=self.request.user)
@@ -178,10 +180,16 @@ def planilla_recepcion(request):
     if not mes:
         raise ValidationError({"mes": "Falta el mes (AAAA-MM)."})
     items = (
-        PurchaseOrderItem.objects.filter(
-            is_purchased=True,
-            purchase_order__purchased_at__year=mes[0],
-            purchase_order__purchased_at__month=mes[1],
+        # Un ítem se puede comprar suelto dentro de una orden que sigue
+        # pendiente: sin fecha de compra de la orden, cuenta cuándo se tocó.
+        PurchaseOrderItem.objects.filter(is_purchased=True)
+        .filter(
+            Q(purchase_order__purchased_at__year=mes[0], purchase_order__purchased_at__month=mes[1])
+            | Q(
+                purchase_order__purchased_at__isnull=True,
+                updated_at__year=mes[0],
+                updated_at__month=mes[1],
+            )
         )
         .select_related("raw_material__unit", "purchase_order")
         .order_by("purchase_order__purchased_at", "raw_material__name")
@@ -190,7 +198,7 @@ def planilla_recepcion(request):
         {
             "item_id": i.id,
             "orden_id": i.purchase_order_id,
-            "fecha": i.purchase_order.purchased_at,
+            "fecha": i.purchase_order.purchased_at or i.updated_at,
             "insumo": i.raw_material.name,
             "cantidad": i.quantity_purchased,
             "unidad": i.raw_material.unit.abbreviation,

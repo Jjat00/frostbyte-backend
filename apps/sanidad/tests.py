@@ -209,6 +209,24 @@ class Recepcion(Base):
         fila = r.json()[0]
         self.assertEqual((fila["insumo"], fila["lote"], fila["revisado"]), ("Leche", "L123", True))
 
+    def test_item_comprado_en_orden_pendiente_sale_en_la_planilla(self):
+        self.orden.purchased_at = None
+        self.orden.status = "pending"
+        self.orden.save()
+        mes = timezone.localdate().strftime("%Y-%m")
+        r = self.como(self.empleada).get(f"/api/v1/sanidad/planillas/recepcion/?mes={mes}")
+        self.assertEqual([f["insumo"] for f in r.json()], ["Leche"])
+
+    def test_empleada_registra_mantenimiento_pero_no_lo_borra(self):
+        alarma = Mantenimiento.objects.get(clave="prueba-alarma")
+        r = self.como(self.empleada).post(
+            "/api/v1/sanidad/mantenimientos-registros/",
+            {"mantenimiento": alarma.id, "fecha": str(timezone.localdate())},
+        )
+        self.assertEqual(r.status_code, 201)
+        r = self.como(self.empleada).delete(f"/api/v1/sanidad/mantenimientos-registros/{r.json()['id']}/")
+        self.assertEqual(r.status_code, 403)
+
     def test_insumos_por_vencer(self):
         self.item.fecha_vencimiento = timezone.localdate() + timedelta(days=3)
         self.item.save()
