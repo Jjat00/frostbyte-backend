@@ -9,6 +9,8 @@ recepción traiga lo revisado al recibir.
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -340,13 +342,33 @@ class Recepcion(Base):
         fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-11").json()[0]
         self.assertTrue(fila["fecha_estimada"])
         url = f"/api/v1/inventory/purchase-orders/{self.orden.id}/items/{self.item.id}/recepcion/"
-        real = timezone.make_aware(datetime(2026, 12, 10, 15))
-        r = self.como(self.admin).patch(url, {"comprado_en": real.isoformat()}, format="json")
+        # Editar otra cosa no confirma la fecha
+        self.como(self.admin).patch(url, {"lote": "L5"}, format="json")
+        self.item.refresh_from_db()
+        self.assertTrue(self.item.comprado_en_estimado)
+        # Confirmar el mismo día, sin cambiarlo
+        r = self.como(self.admin).patch(url, {"fecha_compra": "2026-11-25"}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
-        fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-12").json()[0]
+        fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-11").json()[0]
         self.assertFalse(fila["fecha_estimada"])
-        futuro = (timezone.now() + timedelta(days=3)).isoformat()
-        self.assertEqual(self.como(self.admin).patch(url, {"comprado_en": futuro}, format="json").status_code, 400)
+        self.assertEqual(self.como(self.empleada).patch(url, {"fecha_compra": "2026-11-25"}, format="json").status_code, 403)
+
+    def test_corregir_la_fecha_a_hoy_temprano_no_es_futuro(self):
+        url = f"/api/v1/inventory/purchase-orders/{self.orden.id}/items/{self.item.id}/recepcion/"
+        PurchaseOrderItem.objects.filter(pk=self.item.pk).update(comprado_en_estimado=True)
+        for hora, minuto in ((0, 5), (9, 0)):
+            ahora = timezone.make_aware(datetime(2026, 12, 16, hora, minuto))
+            with patch("django.utils.timezone.now", return_value=ahora):
+                r = self.como(self.admin).patch(url, {"fecha_compra": "2026-12-16"}, format="json")
+                self.assertEqual(r.status_code, 200, r.content)
+                r = self.como(self.admin).patch(url, {"fecha_compra": "2026-12-17"}, format="json")
+                self.assertEqual(r.status_code, 400)
+            self.item.refresh_from_db()
+            self.assertEqual(timezone.localtime(self.item.comprado_en).date(), date(2026, 12, 16))
+        # Un día pasado en el límite del mes sigue en su día colombiano
+        self.como(self.admin).patch(url, {"fecha_compra": "2026-11-30"}, format="json")
+        self.item.refresh_from_db()
+        self.assertEqual(timezone.localtime(self.item.comprado_en).date(), date(2026, 11, 30))
 
     def test_insumos_por_vencer(self):
         self.item.fecha_vencimiento = timezone.localdate() + timedelta(days=3)

@@ -1,3 +1,5 @@
+from datetime import datetime, time
+
 from django.utils import timezone
 from rest_framework import serializers
 from apps.business.models import Business
@@ -281,19 +283,26 @@ class PurchaseOrderItemReceptionSerializer(serializers.ModelSerializer):
             "aceptado",
             "recibido_por",
             "observaciones_recepcion",
-            "comprado_en",
+            "fecha_compra",
         ]
 
-    def validate_comprado_en(self, valor):
-        if valor is None:
-            raise serializers.ValidationError("La fecha de compra no puede quedar vacía.")
-        if valor > timezone.now():
+    # El admin confirma o corrige el día de una compra con fecha estimada. Es
+    # un día (hora de Colombia), no un instante: hoy queda en este momento y un
+    # día pasado, al mediodía de ese día.
+    fecha_compra = serializers.DateField(write_only=True, required=False)
+
+    def validate_fecha_compra(self, valor):
+        if valor > timezone.localdate():
             raise serializers.ValidationError("No puede ser una fecha futura.")
         return valor
 
     def update(self, instance, validated_data):
-        # Al escribir la fecha de compra a mano, deja de ser estimada
-        if "comprado_en" in validated_data:
+        dia = validated_data.pop("fecha_compra", None)
+        if dia is not None:
+            if dia == timezone.localdate():
+                instance.comprado_en = timezone.now()
+            else:
+                instance.comprado_en = timezone.make_aware(datetime.combine(dia, time(12)))
             instance.comprado_en_estimado = False
         return super().update(instance, validated_data)
 
