@@ -1,4 +1,21 @@
+from datetime import timedelta
+
+from django.utils import timezone
 from rest_framework import serializers
+
+# Margen por relojes desfasados entre el celular y el servidor.
+TOLERANCIA_RELOJ = timedelta(minutes=5)
+
+
+def no_en_el_futuro(valor):
+    """Un registro de algo que ya se hizo no puede tener fecha futura."""
+    if hasattr(valor, "hour"):
+        if valor > timezone.now() + TOLERANCIA_RELOJ:
+            raise serializers.ValidationError("No puede ser una fecha futura.")
+    elif valor > timezone.localdate():
+        raise serializers.ValidationError("No puede ser una fecha futura.")
+    return valor
+
 
 from .models import (
     DocumentoPersonal,
@@ -39,6 +56,7 @@ class RegistroTemperaturaSerializer(serializers.ModelSerializer):
             "fuera_de_rango", "accion_correctiva", "quien", "origen", "registrado_en",
         ]
         read_only_fields = ["fuera_de_rango", "origen"]
+        extra_kwargs = {"registrado_en": {"validators": [no_en_el_futuro]}}
 
     def get_quien(self, obj):
         return obj.registrado_por_nombre or _nombre(obj.registrado_por)
@@ -64,6 +82,7 @@ class RegistroLimpiezaSerializer(serializers.ModelSerializer):
         model = RegistroLimpieza
         fields = ["id", "tarea", "tarea_nombre", "area", "observaciones", "quien", "origen", "hecho_en"]
         read_only_fields = ["origen"]
+        extra_kwargs = {"hecho_en": {"validators": [no_en_el_futuro]}}
 
     def get_quien(self, obj):
         return obj.hecho_por_nombre or _nombre(obj.hecho_por)
@@ -98,6 +117,7 @@ class SesionCapacitacionSerializer(serializers.ModelSerializer):
             "id", "tema", "fecha", "duracion_horas", "dictada_por", "evaluacion",
             "asistentes", "asistentes_nombres",
         ]
+        extra_kwargs = {"fecha": {"validators": [no_en_el_futuro]}}
 
     def get_asistentes_nombres(self, obj):
         return [m.nombre for m in obj.asistentes.all()]
@@ -109,6 +129,7 @@ class RegistroMantenimientoSerializer(serializers.ModelSerializer):
     class Meta:
         model = RegistroMantenimiento
         fields = ["id", "mantenimiento", "mantenimiento_nombre", "fecha", "realizado_por", "detalle", "created_at"]
+        extra_kwargs = {"fecha": {"validators": [no_en_el_futuro]}}
 
 
 class MantenimientoSerializer(serializers.ModelSerializer):

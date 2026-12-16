@@ -32,6 +32,9 @@ TEMP_MIN, TEMP_MAX = Decimal("-40"), Decimal("30")
 # Antes de esta hora (Colombia) un registro sin momento es "al abrir".
 HORA_CORTE = 15
 
+# Hasta cuándo quien anotó una lectura fuera de rango completa qué hizo.
+VENTANA_ACCION = timezone.timedelta(hours=2)
+
 PROMPT = """
 
 SANIDAD (registros que pide el IDSN): anotas temperaturas y limpieza.
@@ -40,7 +43,8 @@ Si hay un solo equipo, no preguntes cuál. Si te da varias, una llamada por equi
 momento (al abrir o al cerrar) lo deduces de lo que dice; si no lo dice, déjalo vacío.
 - Si la tool dice que está FUERA DE RANGO, pregúntale qué hizo (ajustar el termostato, \
 mover productos, botar algo) y vuelve a llamar anotar_temperatura con la misma \
-temperatura y accion_correctiva: eso corrige el registro, no anota otro.
+temperatura y accion_correctiva: eso completa la lectura que acaba de anotar esa misma \
+persona, no anota otra. Corregir lo que anotó otro se hace desde el panel.
 - "ya limpié baños y mesas": anotar_limpieza con las tareas como las dijo; la tool las \
 busca. Si alguna no aparece, dile cuáles hay.
 - "qué falta", "qué me toca": pendientes_sanidad. Repite lo que devuelve, corto.
@@ -84,8 +88,8 @@ def build_sanitary_tools(contact):
         temperatura: en °C (negativa en el congelador). equipo: el nombre como
         lo dijo ("nevera", "congelador del piso 3"); vacío si solo hay uno.
         momento: "apertura", "cierre" o vacío. accion_correctiva: qué se hizo si
-        estaba fuera de rango (con esto corrige el último registro de ese
-        equipo en vez de anotar otro).
+        estaba fuera de rango (completa la lectura que esta misma persona
+        anotó en las últimas 2 horas en vez de anotar otra).
         """
         try:
             valor = Decimal(str(temperatura)).quantize(Decimal("0.1"))
@@ -104,9 +108,13 @@ def build_sanitary_tools(contact):
         ahora = timezone.now()
         if accion_correctiva.strip():
             reciente = (
+                # Solo la lectura que esta misma persona acaba de anotar por
+                # WhatsApp: completarla es parte de la misma anotación.
+                # Corregir lo que anotó otro es del admin, desde el panel.
                 RegistroTemperatura.objects.filter(
                     equipo=equipo_obj, temperatura=valor, fuera_de_rango=True, accion_correctiva="",
-                    registrado_en__gte=ahora - timezone.timedelta(hours=12),
+                    contacto=contact, origen=Origen.WHATSAPP,
+                    registrado_en__gte=ahora - VENTANA_ACCION,
                 )
                 .order_by("-registrado_en")
                 .first()
@@ -129,6 +137,7 @@ def build_sanitary_tools(contact):
             momento=momento,
             accion_correctiva=accion_correctiva.strip(),
             registrado_por_nombre=_quien(contact),
+            contacto=contact,
             origen=Origen.WHATSAPP,
         )
         texto = f"Anotado: {equipo_obj.nombre}, {valor} °C ({registro.get_momento_display().lower()})."

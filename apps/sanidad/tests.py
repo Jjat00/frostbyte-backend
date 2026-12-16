@@ -167,7 +167,51 @@ class Mantenimientos(Base):
         self.assertEqual(estados[tanque.id], "al_dia")
 
 
+class Futuro(Base):
+    def test_no_se_anota_nada_en_el_futuro(self):
+        luego = timezone.now() + timedelta(days=60)
+        tarea = TareaLimpieza.objects.first()
+        alarma = Mantenimiento.objects.get(clave="prueba-alarma")
+        api = self.como(self.empleada)
+        casos = [
+            ("temperaturas", {"equipo": self.nevera.id, "temperatura": "4", "momento": "apertura",
+                              "registrado_en": luego.isoformat()}),
+            ("limpiezas", {"tarea": tarea.id, "hecho_en": luego.isoformat()}),
+            ("mantenimientos-registros", {"mantenimiento": alarma.id, "fecha": str(luego.date())}),
+            ("capacitaciones", {"tema": "BPM", "fecha": str(luego.date()), "duracion_horas": "1"}),
+        ]
+        for ruta, datos in casos:
+            r = api.post(f"/api/v1/sanidad/{ruta}/", datos, format="json")
+            self.assertEqual(r.status_code, 400, (ruta, r.content))
+
+    def test_registros_futuros_viejos_no_cuentan_como_hechos(self):
+        luego = timezone.now() + timedelta(days=60)
+        RegistroTemperatura.objects.create(equipo=self.nevera, temperatura=4, momento="apertura", registrado_en=luego)
+        tarea = TareaLimpieza.objects.filter(frecuencia="diaria").first()
+        RegistroLimpieza.objects.create(tarea=tarea, hecho_en=luego)
+        alarma = Mantenimiento.objects.get(clave="prueba-alarma")
+        RegistroMantenimiento.objects.create(mantenimiento=alarma, fecha=luego.date())
+        fila = next(f for f in calculos.temperaturas_de_hoy() if f["equipo_id"] == self.nevera.id)
+        self.assertFalse(fila["apertura"])
+        self.assertIn(tarea.id, [t["id"] for t in calculos.limpieza_pendiente()])
+        self.assertIsNone(alarma.proxima_fecha())
+
+
 class Capacitacion(Base):
+    def test_empleada_anota_sesion_pero_no_la_corrige(self):
+        persona = Manipulador.objects.create(nombre="Lili")
+        hoy = str(timezone.localdate())
+        r = self.como(self.empleada).post(
+            "/api/v1/sanidad/capacitaciones/",
+            {"tema": "Lavado de manos", "fecha": hoy, "duracion_horas": "1", "asistentes": [persona.id]},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        url = f"/api/v1/sanidad/capacitaciones/{r.json()['id']}/"
+        self.assertEqual(self.como(self.empleada).patch(url, {"tema": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.como(self.empleada).delete(url).status_code, 403)
+        self.assertEqual(self.como(self.admin).delete(url).status_code, 204)
+
     def test_suma_horas_del_ano(self):
         lili = Manipulador.objects.create(nombre="Lili")
         r = self.como(self.admin).post(
@@ -226,6 +270,39 @@ class Recepcion(Base):
         self.assertEqual(r.status_code, 201)
         r = self.como(self.empleada).delete(f"/api/v1/sanidad/mantenimientos-registros/{r.json()['id']}/")
         self.assertEqual(r.status_code, 403)
+
+    def test_la_fecha_de_compra_no_se_mueve(self):
+        """Comprado en noviembre, revisado en diciembre y orden cerrada en enero:
+        sigue en la planilla de noviembre."""
+        noviembre = timezone.make_aware(datetime(2026, 11, 30, 22, 30))  # hora de Colombia
+        self.orden.purchased_at = None
+        self.orden.status = "pending"
+        self.orden.save()
+        PurchaseOrderItem.objects.filter(pk=self.item.pk).update(comprado_en=noviembre)
+        url = f"/api/v1/inventory/purchase-orders/{self.orden.id}/items/{self.item.id}/recepcion/"
+        self.como(self.admin).patch(url, {"lote": "L9"}, format="json")
+        self.orden.purchased_at = timezone.make_aware(datetime(2027, 1, 5, 10))
+        self.orden.status = "purchased"
+        self.orden.save()
+        self.item.refresh_from_db()
+        self.item.notes = "editado"
+        self.item.save()
+        planilla = "/api/v1/sanidad/planillas/recepcion/?mes="
+        self.assertEqual([f["insumo"] for f in self.como(self.empleada).get(planilla + "2026-11").json()], ["Leche"])
+        self.assertEqual(self.como(self.empleada).get(planilla + "2026-12").json(), [])
+        self.assertEqual(self.como(self.empleada).get(planilla + "2027-01").json(), [])
+
+    def test_recepcion_a_medias_es_borrador(self):
+        url = f"/api/v1/inventory/purchase-orders/{self.orden.id}/items/{self.item.id}/recepcion/"
+        self.como(self.admin).patch(url, {}, format="json")
+        self.como(self.admin).patch(url, {"lote": "L1", "aceptado": True}, format="json")
+        self.item.refresh_from_db()
+        self.assertIsNone(self.item.recibido_en)
+        fila = self.como(self.empleada).get("/api/v1/sanidad/planillas/recepcion/?mes=2026-12").json()[0]
+        self.assertFalse(fila["revisado"])
+        self.como(self.admin).patch(url, {"empaque_ok": False, "recibido_por": "Lili"}, format="json")
+        self.item.refresh_from_db()
+        self.assertIsNotNone(self.item.recibido_en)
 
     def test_insumos_por_vencer(self):
         self.item.fecha_vencimiento = timezone.localdate() + timedelta(days=3)

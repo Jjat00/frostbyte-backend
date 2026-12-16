@@ -87,6 +87,11 @@ class RegistroTemperatura(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     registrado_por_nombre = models.CharField(max_length=120, blank=True)
+    # Quién lo anotó por WhatsApp: solo esa persona completa la acción de su
+    # propia lectura; corregir lo de otro es del admin, desde el panel.
+    contacto = models.ForeignKey(
+        "whatsapp.WhatsAppContact", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     origen = models.CharField(max_length=20, choices=Origen.choices, default=Origen.PANEL)
     registrado_en = models.DateTimeField(default=timezone.now)
 
@@ -249,7 +254,8 @@ class Mantenimiento(models.Model):
         return self.nombre
 
     def ultimo(self):
-        return self.registros.order_by("-fecha", "-id").first()
+        hoy = timezone.localdate()
+        return self.registros.filter(fecha__lte=hoy).order_by("-fecha", "-id").first()
 
     def proxima_fecha(self):
         ultimo = self.ultimo()

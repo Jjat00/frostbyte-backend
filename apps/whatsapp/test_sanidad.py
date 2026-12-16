@@ -6,7 +6,7 @@ guarde en el mismo registro, y que una tarea ambigua no deje evidencia de
 algo que no se hizo.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -81,6 +81,27 @@ class SanidadPorChat(TestCase):
         tool.invoke({"temperatura": 9, "accion_correctiva": "Se cerró bien la puerta"})
         reg = RegistroTemperatura.objects.get()
         self.assertEqual(reg.accion_correctiva, "Se cerró bien la puerta")
+
+    def test_la_barra_no_toca_la_lectura_de_otro(self):
+        RegistroTemperatura.objects.create(equipo=self.nevera, temperatura=9, registrado_por_nombre="Admin")
+        tool = self._tools(self.barra)["anotar_temperatura"]
+        tool.invoke({"temperatura": 9, "accion_correctiva": "Puse hielo"})
+        del_panel = RegistroTemperatura.objects.get(registrado_por_nombre="Admin")
+        self.assertEqual(del_panel.accion_correctiva, "")
+        self.assertEqual(RegistroTemperatura.objects.count(), 2)
+
+    def test_otro_numero_no_completa_la_lectura_de_la_barra(self):
+        self._tools(self.barra)["anotar_temperatura"].invoke({"temperatura": 9})
+        self._tools(self.jaime)["anotar_temperatura"].invoke({"temperatura": 9, "accion_correctiva": "Nada"})
+        de_la_barra = RegistroTemperatura.objects.get(contacto=self.barra)
+        self.assertEqual(de_la_barra.accion_correctiva, "")
+
+    def test_pasadas_dos_horas_no_completa(self):
+        tool = self._tools(self.barra)["anotar_temperatura"]
+        tool.invoke({"temperatura": 9})
+        RegistroTemperatura.objects.update(registrado_en=timezone.now() - timedelta(hours=3))
+        tool.invoke({"temperatura": 9, "accion_correctiva": "Tarde"})
+        self.assertEqual(RegistroTemperatura.objects.count(), 2)
 
     def test_lectura_absurda_no_se_anota(self):
         tool = self._tools(self.barra)["anotar_temperatura"]

@@ -633,7 +633,13 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             return Response({"error": "Item no encontrado"}, status=status.HTTP_404_NOT_FOUND)
         serializer = PurchaseOrderItemReceptionSerializer(item, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        item = serializer.save(recibido_en=item.recibido_en or timezone.now())
+        item = serializer.save()
+        # Guardar a medias es un borrador: "revisado" solo con lo mínimo
+        # (empaque, aceptado o no y quién recibió).
+        recibido_en = (item.recibido_en or timezone.now()) if item.recepcion_completa() else None
+        if recibido_en != item.recibido_en:
+            item.recibido_en = recibido_en
+            item.save(update_fields=["recibido_en", "updated_at"])
         return Response(PurchaseOrderItemSerializer(item).data)
 
     @action(detail=True, methods=["delete"], url_path="items/(?P<item_id>[^/.]+)")

@@ -37,7 +37,9 @@ def temperaturas_de_hoy(ahora=None):
     desde = _inicio(timezone.localdate(ahora))
     filas = []
     for equipo in EquipoFrio.objects.filter(activo=True):
-        registros = list(equipo.registros.filter(registrado_en__gte=desde).order_by("registrado_en"))
+        registros = list(
+            equipo.registros.filter(registrado_en__gte=desde, registrado_en__lte=ahora).order_by("registrado_en")
+        )
         momentos = {r.momento for r in registros}
         filas.append({
             "equipo_id": equipo.id,
@@ -55,7 +57,7 @@ def limpieza_pendiente(ahora=None):
     pendientes = []
     for tarea in TareaLimpieza.objects.filter(activa=True):
         desde = _inicio(inicio_del_periodo(tarea.frecuencia, ahora))
-        if not tarea.registros.filter(hecho_en__gte=desde).exists():
+        if not tarea.registros.filter(hecho_en__gte=desde, hecho_en__lte=ahora).exists():
             pendientes.append({
                 "id": tarea.id,
                 "area": tarea.area,

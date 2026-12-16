@@ -1,6 +1,5 @@
 from datetime import date
 
-from django.db.models import Q
 from rest_framework import permissions, viewsets
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import ValidationError
@@ -137,7 +136,8 @@ class DocumentoPersonalViewSet(SinPaginar, viewsets.ModelViewSet):
 
 class SesionCapacitacionViewSet(SinPaginar, viewsets.ModelViewSet):
     serializer_class = SesionCapacitacionSerializer
-    permission_classes = [StaffLeeAdminEscribe]
+    # Una charla la puede dictar y anotar quien esté en el local
+    permission_classes = [StaffAnotaAdminCorrige]
 
     def get_queryset(self):
         qs = SesionCapacitacion.objects.prefetch_related("asistentes")
@@ -180,25 +180,19 @@ def planilla_recepcion(request):
     if not mes:
         raise ValidationError({"mes": "Falta el mes (AAAA-MM)."})
     items = (
-        # Un ítem se puede comprar suelto dentro de una orden que sigue
-        # pendiente: sin fecha de compra de la orden, cuenta cuándo se tocó.
-        PurchaseOrderItem.objects.filter(is_purchased=True)
-        .filter(
-            Q(purchase_order__purchased_at__year=mes[0], purchase_order__purchased_at__month=mes[1])
-            | Q(
-                purchase_order__purchased_at__isnull=True,
-                updated_at__year=mes[0],
-                updated_at__month=mes[1],
-            )
+        # Por la fecha en que se compró cada ítem: no cambia al revisar la
+        # recepción ni al cerrar la orden después.
+        PurchaseOrderItem.objects.filter(
+            is_purchased=True, comprado_en__year=mes[0], comprado_en__month=mes[1]
         )
         .select_related("raw_material__unit", "purchase_order")
-        .order_by("purchase_order__purchased_at", "raw_material__name")
+        .order_by("comprado_en", "raw_material__name")
     )
     filas = [
         {
             "item_id": i.id,
             "orden_id": i.purchase_order_id,
-            "fecha": i.purchase_order.purchased_at or i.updated_at,
+            "fecha": i.comprado_en,
             "insumo": i.raw_material.name,
             "cantidad": i.quantity_purchased,
             "unidad": i.raw_material.unit.abbreviation,

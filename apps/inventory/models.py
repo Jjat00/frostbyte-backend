@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 from django.conf import settings
 from apps.business.models import Business
 from apps.products.models import ProductVariant
@@ -279,6 +280,9 @@ class PurchaseOrderItem(models.Model):
     )
     notes = models.TextField(blank=True, verbose_name="Notas")
     is_purchased = models.BooleanField(default=False, verbose_name="Comprado")
+    # Cuándo se compró este ítem (puede ser antes de cerrar la orden). Fecha
+    # estable para la planilla de recepción: no la mueve editar el ítem.
+    comprado_en = models.DateTimeField(null=True, blank=True, verbose_name="Comprado el")
     # Recepción de materias primas (Res. 2674 de 2013, art. 16): lo que se
     # revisa cuando llega el pedido. Sale en la planilla de recepción de Sanidad.
     lote = models.CharField(max_length=60, blank=True, verbose_name="Lote")
@@ -303,6 +307,22 @@ class PurchaseOrderItem(models.Model):
     def __str__(self):
         return f"{self.quantity_needed} {self.raw_material.unit.abbreviation} de {self.raw_material.name}"
 
+    RECEPCION_MINIMA = ("empaque_ok", "aceptado", "recibido_por")
+
+    def recepcion_completa(self):
+        """Se revisó de verdad: empaque, aceptado o no, y quién lo recibió."""
+        return self.empaque_ok is not None and self.aceptado is not None and bool(self.recibido_por.strip())
+
+    def save(self, *args, **kwargs):
+        if self.is_purchased and self.comprado_en is None:
+            self.comprado_en = timezone.now()
+        elif not self.is_purchased:
+            self.comprado_en = None
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "is_purchased" in update_fields:
+            kwargs["update_fields"] = list({*update_fields, "comprado_en"})
+        super().save(*args, **kwargs)
+
     @property
     def estimated_subtotal(self):
         """Subtotal estimado"""
@@ -321,6 +341,7 @@ class PurchaseOrderItem(models.Model):
         self.actual_unit_price = price
         self.supplier = supplier
         self.is_purchased = True
+        self.comprado_en = timezone.now()
         self.save()
 
         # Actualizar stock y precio del material
