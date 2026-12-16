@@ -87,13 +87,16 @@ def faltantes(tipo, ahora=None):
 
 
 def _enviar(config, aviso):
-    """Manda el aviso a quien todavía no lo recibió. Deja el estado al día."""
+    """Manda el aviso a quien todavía no lo recibió. Deja el estado al día.
+
+    Cada número que confirma se guarda antes de pasar al siguiente: si el
+    proceso muere a medias, el reintento no le vuelve a escribir.
+    """
     from apps.whatsapp import kapso
 
     ids = settings.KAPSO_PHONE_NUMBER_IDS
     entregados = {n for n in aviso.entregados.split(",") if n}
-    faltan = [n for n in sorted(config.sanitary_numbers()) if n not in entregados]
-    for numero in faltan if ids else []:
+    for numero in [n for n in sorted(config.sanitary_numbers()) if n not in entregados] if ids else []:
         ok = kapso.send_template(
             ids[0], numero, settings.WHATSAPP_SANIDAD_TEMPLATE,
             settings.WHATSAPP_REPORT_TEMPLATE_LANGUAGE, [aviso.texto],
@@ -103,54 +106,68 @@ def _enviar(config, aviso):
             ok = kapso.send_text(ids[0], numero, TEMPLATE_TEXT.replace("{{1}}", aviso.texto))
         if ok:
             entregados.add(numero)
+            aviso.entregados = ",".join(sorted(entregados))
+            aviso.save(update_fields=["entregados"])
     completo = bool(ids) and all(n in entregados for n in config.sanitary_numbers())
-    aviso.entregados = ",".join(sorted(entregados))
     aviso.estado = AvisoSanidad.Estado.ENVIADO if completo else AvisoSanidad.Estado.FALLIDO
-    aviso.save(update_fields=["entregados", "estado"])
+    aviso.save(update_fields=["estado"])
     return completo
 
 
-def _reservar(jornada, tipo, texto, ahora):
+def _reservar(jornada, tipo, ahora, momento):
     """La fila del envío, si este proceso es el que debe mandarlo; si no, None.
 
     Nueva: se crea (única). Fallida, o "enviando" hace rato (el proceso que la
     tomó murió): se toma de nuevo con un update condicionado, que solo gana un
-    proceso. Enviada, o con todos los intentos gastados: no.
+    proceso. Enviada, innecesaria o con todos los intentos gastados: no.
     """
     try:
         with transaction.atomic():
             return AvisoSanidad.objects.create(
-                jornada=jornada, tipo=tipo, texto=texto, intentos=1, intentado_en=ahora
+                jornada=jornada, tipo=tipo, momento=momento, intentos=1, intentado_en=ahora
             )
     except IntegrityError:
         pass
     aviso = AvisoSanidad.objects.filter(jornada=jornada, tipo=tipo).first()
-    if aviso is None or aviso.estado == AvisoSanidad.Estado.ENVIADO or aviso.intentos >= MAX_INTENTOS:
+    if aviso is None or aviso.estado not in (AvisoSanidad.Estado.FALLIDO, AvisoSanidad.Estado.ENVIANDO):
         return None
-    if ahora - aviso.intentado_en < ESPERA_REINTENTO:
+    if aviso.intentos >= MAX_INTENTOS or ahora - aviso.intentado_en < ESPERA_REINTENTO:
         return None
     tomada = AvisoSanidad.objects.filter(
         pk=aviso.pk, estado=aviso.estado, intentos=aviso.intentos
-    ).update(estado=AvisoSanidad.Estado.ENVIANDO, intentos=aviso.intentos + 1, intentado_en=ahora, texto=texto)
+    ).update(estado=AvisoSanidad.Estado.ENVIANDO, intentos=aviso.intentos + 1, intentado_en=ahora)
     if not tomada:
         return None
     aviso.refresh_from_db()
     return aviso
 
 
-def _avisar(config, tipo, momento, ahora=None):
+def _corte(jornada, ahora):
+    """Hasta cuándo mirar lo anotado de esa jornada: ahora, sin pasarse de ella."""
+    from .models import inicio_jornada
+
+    fin = inicio_jornada(jornada + timedelta(days=1)) - timedelta(microseconds=1)
+    return min(ahora, fin)
+
+
+def _avisar(config, tipo, jornada, momento, ahora):
     """Manda el recordatorio si falta algo y no ha llegado en la jornada.
 
-    momento: el instante cuya jornada se revisa (el cierre, para el de
-    cierre); ahora: cuándo se intenta.
+    Lo que falta se mira justo antes de cada intento (hasta ahora, dentro de
+    la jornada): si mientras tanto lo anotaron, el aviso ya no sale.
     """
-    ahora = ahora or momento
-    texto = faltantes(tipo, momento)
-    if not texto or not config.sanitary_numbers():
+    if not config.sanitary_numbers():
         return False
-    aviso = _reservar(jornada_de(momento), tipo, texto, ahora)
+    aviso = _reservar(jornada, tipo, ahora, momento)
     if aviso is None:
         return False
+    texto = faltantes(tipo, _corte(jornada, ahora))
+    if not texto:
+        aviso.estado = AvisoSanidad.Estado.INNECESARIO
+        aviso.save(update_fields=["estado"])
+        return False
+    aviso.texto = texto
+    aviso.save(update_fields=["texto"])
     return _enviar(config, aviso)
 
 
@@ -188,17 +205,19 @@ def barrer(ahora=None):
     ahora = ahora or timezone.now()
     apertura = _apertura_vigente(ahora)
     if apertura is not None and apertura.created_at + ESPERA_TRAS_ABRIR <= ahora < apertura.created_at + LIMITE_TRAS_ABRIR:
-        _avisar(config, AvisoSanidad.Tipo.APERTURA, ahora)
+        _avisar(config, AvisoSanidad.Tipo.APERTURA, jornada_de(ahora), apertura.created_at, ahora)
 
     pendiente = (
-        AvisoSanidad.objects.filter(tipo=AvisoSanidad.Tipo.CIERRE, enviado_en__gte=ahora - VENTANA_CIERRE)
-        .exclude(estado=AvisoSanidad.Estado.ENVIADO)
-        .order_by("-enviado_en")
+        AvisoSanidad.objects.filter(
+            tipo=AvisoSanidad.Tipo.CIERRE,
+            estado__in=[AvisoSanidad.Estado.FALLIDO, AvisoSanidad.Estado.ENVIANDO],
+            momento__gte=ahora - VENTANA_CIERRE,
+        )
+        .order_by("-momento")
         .first()
     )
     if pendiente is not None:
-        # Lo que faltaba de esa jornada, mirado a la hora del cierre
-        _avisar(config, AvisoSanidad.Tipo.CIERRE, pendiente.enviado_en, ahora)
+        _avisar(config, AvisoSanidad.Tipo.CIERRE, pendiente.jornada, pendiente.momento, ahora)
 
 
 def al_cerrar(evento):
@@ -210,7 +229,10 @@ def al_cerrar(evento):
         try:
             config = _activos()
             if config is not None:
-                _avisar(config, AvisoSanidad.Tipo.CIERRE, evento.created_at)
+                _avisar(
+                    config, AvisoSanidad.Tipo.CIERRE, jornada_de(evento.created_at),
+                    evento.created_at, max(evento.created_at, timezone.now()),
+                )
         except Exception:
             logger.exception("No se pudo enviar el recordatorio de Sanidad al cerrar")
         finally:

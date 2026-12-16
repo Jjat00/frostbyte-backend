@@ -187,7 +187,8 @@ def _jornadas_abiertas(desde, hasta):
         if evento.is_open and abierto_desde is None:
             abierto_desde = evento.created_at
         elif not evento.is_open and abierto_desde is not None:
-            dias.update(_jornadas_entre(abierto_desde, evento.created_at))
+            # [apertura, cierre): cerrar a las 6:00 en punto no abre la jornada nueva
+            dias.update(_jornadas_entre(abierto_desde, evento.created_at - timedelta(microseconds=1)))
             abierto_desde = None
     if abierto_desde is not None:
         dias.update(_jornadas_entre(abierto_desde, fin - timedelta(seconds=1)))

@@ -317,10 +317,13 @@ class AvisoSanidad(models.Model):
         ENVIANDO = "enviando", "Enviando"
         ENVIADO = "enviado", "Enviado"
         FALLIDO = "fallido", "Falló"
+        INNECESARIO = "innecesario", "Ya no hacía falta"
 
     jornada = models.DateField()
     tipo = models.CharField(max_length=20, choices=Tipo.choices)
     texto = models.TextField(blank=True)
+    # El instante que dispara el aviso: la apertura vigente o el cierre.
+    momento = models.DateTimeField(null=True, blank=True)
     # La fila reserva el envío (única por jornada y tipo); el estado dice si
     # llegó. Uno fallido, o uno que quedó "enviando" porque el proceso murió,
     # se reintenta en el siguiente barrido, solo a quien no le llegó.
