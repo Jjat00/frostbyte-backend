@@ -1,8 +1,8 @@
 """
 Gemini Image Generator for Frostbyte AI Generator app.
 
-Uses Google Gemini's image generation models (gemini-3-pro-image-preview)
-as an alternative to OpenAI for generating professional menu images.
+Uses Google Gemini's image generation models (Nano Banana 3 and Nano Banana
+Pro, see image_models.py) as an alternative to OpenAI for generating professional menu images.
 """
 
 from google import genai
@@ -23,12 +23,7 @@ BRAND_BACKGROUND_PATH = os.path.join(_MODULE_DIR, 'assets', 'fondo_frostbyte.png
 class GeminiImageGenerator:
     """Generador de imagenes profesionales usando Google Gemini"""
 
-    MODEL_CHOICES = {
-        'gemini-3-pro-image-preview': 'gemini-3-pro-image-preview',
-        'gemini-3.1-flash-image-preview': 'gemini-3.1-flash-image-preview',
-    }
-
-    def __init__(self, model: str = 'gemini-3-pro-image-preview'):
+    def __init__(self, model: str = 'gemini-nano-banana-3'):
         api_key = getattr(settings, 'GEMINI_API_KEY', '')
         if not api_key:
             raise ValueError(
@@ -36,7 +31,7 @@ class GeminiImageGenerator:
                 "Agrega GEMINI_API_KEY en el archivo .env"
             )
         self.client = genai.Client(api_key=api_key)
-        self.model = self.MODEL_CHOICES.get(model, model)
+        self.model = model
 
     def build_prompt(
         self,

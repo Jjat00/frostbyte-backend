@@ -1,9 +1,11 @@
 import base64
 import os
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 from typing import Optional, Dict
 from django.conf import settings
 import logging
+
+from .image_models import DEFAULT_MODEL, OPENAI_MODELS
 
 logger = logging.getLogger(__name__)
 
@@ -14,20 +16,14 @@ BRAND_BACKGROUND_PATH = os.path.join(_MODULE_DIR, 'assets', 'fondo_frostbyte.png
 class OpenAIImageGenerator:
     """Generador de imágenes profesionales usando los modelos GPT Image de OpenAI"""
 
-    DEFAULT_MODEL = 'gpt-image-1.5'
-    SUPPORTED_MODELS = {'gpt-image-1.5', 'gpt-image-2'}
-    # Modelos que aceptan background="transparent" en images.edit.
-    # gpt-image-2 rechaza ese valor con HTTP 400.
-    TRANSPARENT_SUPPORTED_MODELS = {'gpt-image-1.5'}
-
     def __init__(self, model: Optional[str] = None):
         self.client = OpenAI(api_key=settings.OPENAI_API_KEY)
-        resolved = model or self.DEFAULT_MODEL
-        if resolved not in self.SUPPORTED_MODELS:
+        resolved = model or DEFAULT_MODEL
+        if resolved not in OPENAI_MODELS:
             logger.warning(
-                f"Modelo OpenAI '{resolved}' no reconocido; usando {self.DEFAULT_MODEL}"
+                f"Modelo OpenAI '{resolved}' no reconocido; usando {DEFAULT_MODEL}"
             )
-            resolved = self.DEFAULT_MODEL
+            resolved = DEFAULT_MODEL
         self.model = resolved
 
     def build_prompt(
@@ -108,61 +104,42 @@ Preserve:
     ) -> Dict:
         """Genera imagen profesional usando OpenAI images.edit"""
 
-        supports_transparent = self.model in self.TRANSPARENT_SUPPORTED_MODELS
-        effective_transparent = transparent_background and supports_transparent
-        if transparent_background and not supports_transparent:
-            logger.info(
-                f"Modelo {self.model} no soporta background=transparent; "
-                "se generará con fondo normal."
-            )
-
         # Usar el fondo de marca Frostbyte cuando no se pide transparencia
         use_brand_background = (
-            not effective_transparent
+            not transparent_background
             and os.path.exists(BRAND_BACKGROUND_PATH)
         )
 
         full_prompt = self.build_prompt(
             user_prompt=user_prompt,
             has_reference=reference_image_path is not None,
-            transparent_background=effective_transparent,
+            transparent_background=transparent_background,
             has_brand_background=use_brand_background,
         )
 
         logger.info(f"Generating image with {self.model}")
 
-        files_to_close = []
+        image_paths = [original_image_path]
+        if reference_image_path:
+            image_paths.append(reference_image_path)
+        if use_brand_background:
+            image_paths.append(BRAND_BACKGROUND_PATH)
+
+        background = "transparent" if transparent_background else "auto"
         try:
-            f_orig = open(original_image_path, "rb")
-            files_to_close.append(f_orig)
-            image_list = [f_orig]
-
-            if reference_image_path:
-                f_ref = open(reference_image_path, "rb")
-                files_to_close.append(f_ref)
-                image_list.append(f_ref)
-
-            if use_brand_background:
-                f_bg = open(BRAND_BACKGROUND_PATH, "rb")
-                files_to_close.append(f_bg)
-                image_list.append(f_bg)
-
-            edit_kwargs = {
-                "model": self.model,
-                "image": image_list,
-                "prompt": full_prompt,
-                "size": "1024x1024",
-                "quality": "high",
-                "n": 1,
-            }
-            if supports_transparent:
-                edit_kwargs["background"] = (
-                    "transparent" if effective_transparent else "auto"
-                )
-            response = self.client.images.edit(**edit_kwargs)
-        finally:
-            for f in files_to_close:
-                f.close()
+            response = self._edit(image_paths, full_prompt, background)
+        except BadRequestError as e:
+            # Si el modelo no acepta fondo transparente, se genera con fondo
+            # normal y se recorta con rembg, como en Gemini.
+            if background != "transparent" or "background" not in str(e).lower():
+                raise
+            logger.warning(
+                f"{self.model} rechazó background=transparent ({e}); "
+                "se genera con fondo normal y se recorta con rembg"
+            )
+            response = self._edit(image_paths, full_prompt, "auto")
+            image_data = base64.b64decode(response.data[0].b64_json)
+            return {'image_data': self._remove_background(image_data)}
 
         image_b64 = response.data[0].b64_json
         image_data = base64.b64decode(image_b64)
@@ -172,3 +149,31 @@ Preserve:
 
         return {'image_data': image_data}
 
+    def _edit(self, image_paths, prompt: str, background: str):
+        files = [open(path, "rb") for path in image_paths]
+        try:
+            return self.client.images.edit(
+                model=self.model,
+                image=files,
+                prompt=prompt,
+                size="1024x1024",
+                quality="high",
+                background=background,
+                output_format="png",
+                n=1,
+            )
+        finally:
+            for f in files:
+                f.close()
+
+    def _remove_background(self, image_data: bytes) -> bytes:
+        """Remueve el fondo de la imagen usando rembg (IA local)."""
+        try:
+            from rembg import remove
+            return remove(image_data)
+        except ImportError:
+            logger.warning("rembg not installed, skipping background removal")
+            return image_data
+        except Exception as e:
+            logger.warning(f"Background removal failed: {e}")
+            return image_data

@@ -36,7 +36,7 @@ class AIImageGeneration(models.Model):
     transparent_background = models.BooleanField(default=True)
     ai_model = models.CharField(
         max_length=50,
-        default='gemini-3-pro-image-preview',
+        default='gpt-image-2.6-sunburst',
         help_text='Modelo de IA usado para la generacion'
     )
 

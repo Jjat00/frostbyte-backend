@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404
 from django.conf import settings
 from openai import OpenAI
+from .image_models import DEFAULT_MODEL
 from .models import AIImageGeneration
 from .serializers import AIImageGenerationSerializer, AIImageGenerationCreateSerializer, SaveToProductSerializer, SuggestDescriptionSerializer, SuggestHistorySerializer
 from .tasks import generate_image_sync
@@ -119,7 +120,7 @@ class AIImageGenerationViewSet(viewsets.ModelViewSet):
             temp_reference_path=temp_reference,
             user_prompt=serializer.validated_data.get('user_prompt', ''),
             transparent_background=serializer.validated_data.get('transparent_background', True),
-            ai_model=serializer.validated_data.get('ai_model', 'gpt-image-1.5'),
+            ai_model=serializer.validated_data.get('ai_model', DEFAULT_MODEL),
         )
 
         logger.info(f"AI generation {generation.id} created with temp storage")

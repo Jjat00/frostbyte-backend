@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .image_models import DEFAULT_MODEL, LEGACY_MODELS, MODEL_CHOICES
 from .models import AIImageGeneration
 
 
@@ -50,16 +51,18 @@ class AIImageGenerationCreateSerializer(serializers.Serializer):
     reference_image = serializers.ImageField(write_only=True, required=False)
     user_prompt = serializers.CharField(required=False, allow_blank=True, default='')
     transparent_background = serializers.BooleanField(default=True)
-    ai_model = serializers.ChoiceField(
-        choices=[
-            ('gemini-3-pro-image-preview', 'Gemini 3 Pro Image'),
-            ('gemini-3.1-flash-image-preview', 'Gemini 3.1 Flash Image'),
-            ('gpt-image-1.5', 'GPT Image 1.5'),
-            ('gpt-image-2', 'GPT Image 2'),
-        ],
-        default='gpt-image-1.5',
+    ai_model = serializers.CharField(
+        default=DEFAULT_MODEL,
         required=False,
     )
+
+    def validate_ai_model(self, value):
+        # Un ID apagado (front viejo o "regenerar" una generación antigua) pasa a
+        # su reemplazo; uno desconocido se rechaza.
+        value = LEGACY_MODELS.get(value, value)
+        if value not in dict(MODEL_CHOICES):
+            raise serializers.ValidationError(f'Modelo no disponible: {value}')
+        return value
 
 
 class SuggestDescriptionSerializer(serializers.Serializer):

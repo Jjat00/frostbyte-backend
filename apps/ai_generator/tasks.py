@@ -1,26 +1,17 @@
 from .models import AIImageGeneration
+from .image_models import GEMINI_MODELS, resolve_model
 from .openai_integration import OpenAIImageGenerator
 from .services.temp_storage import TempImageStorage
 import logging
 
 logger = logging.getLogger(__name__)
 
-# Models that use Gemini provider
-GEMINI_MODELS = {'gemini-3-pro-image-preview', 'gemini-3.1-flash-image-preview'}
-
-# Models that use OpenAI provider
-OPENAI_MODELS = {'gpt-image-1.5', 'gpt-image-2'}
-
-
 def _get_generator(model_name: str):
-    """Returns the appropriate image generator based on model name."""
+    """Devuelve el generador del proveedor del modelo (ya resuelto a uno vigente)."""
     if model_name in GEMINI_MODELS:
         from .gemini_integration import GeminiImageGenerator
         return GeminiImageGenerator(model=model_name)
-    if model_name in OPENAI_MODELS:
-        return OpenAIImageGenerator(model=model_name)
-    # Fallback: OpenAI con su modelo por defecto
-    return OpenAIImageGenerator()
+    return OpenAIImageGenerator(model=model_name)
 
 
 def generate_image_sync(generation_id):
@@ -35,7 +26,7 @@ def generate_image_sync(generation_id):
     generation.save()
 
     try:
-        model_name = generation.ai_model or 'gpt-image-1.5'
+        model_name = resolve_model(generation.ai_model)
         generator = _get_generator(model_name)
         temp_storage = TempImageStorage()
 
