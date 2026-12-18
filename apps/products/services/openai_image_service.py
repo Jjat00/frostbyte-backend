@@ -2,16 +2,17 @@
 OpenAI Image Generation Service for Frostbyte Menu Items
 
 This service handles AI-powered image generation for menu products using
-OpenAI's gpt-image-1.5 model. It supports:
+OpenAI's GPT Image 2.6 models. It supports:
 - Combining original images with reference style images
 - Transparent background generation
 - Robust error handling and retry logic
 - Cost optimization strategies
 
 Technical Notes (OpenAI 2026):
-- Model: gpt-image-1.5 (recommended), gpt-image-1, gpt-image-1-mini
+- Models (a 2026-12): gpt-image-2.6-sunburst (detail) and gpt-image-2.6-flare (fast)
+- Shut down: dall-e-2/3 (2026-05), gpt-image-1 (2026-10), gpt-image-1.5 and
+  gpt-image-1-mini (2026-12-01); gpt-image-2 deprecated, shutdown 2027-02-10
 - Transparent background: background="transparent" with PNG/WebP output
-- DALL-E 3 deprecated May 2026
 - Known issue: White areas may become transparent unintentionally
 
 Author: Frostbyte Team
@@ -42,9 +43,8 @@ logger = logging.getLogger(__name__)
 
 class ImageModel(Enum):
     """Available OpenAI image generation models."""
-    GPT_IMAGE_1_5 = "gpt-image-1.5"      # Most advanced, highest quality
-    GPT_IMAGE_1 = "gpt-image-1"           # Standard quality
-    GPT_IMAGE_1_MINI = "gpt-image-1-mini" # Fast, cost-effective
+    GPT_IMAGE_2_6_SUNBURST = "gpt-image-2.6-sunburst"  # Detailed work and editing
+    GPT_IMAGE_2_6_FLARE = "gpt-image-2.6-flare"        # Fast iteration
 
 
 class ImageSize(Enum):
@@ -73,7 +73,7 @@ class OutputFormat(Enum):
 @dataclass
 class ImageGenerationConfig:
     """Configuration for image generation requests."""
-    model: ImageModel = ImageModel.GPT_IMAGE_1_5
+    model: ImageModel = ImageModel.GPT_IMAGE_2_6_SUNBURST
     size: ImageSize = ImageSize.SQUARE_1024
     quality: ImageQuality = ImageQuality.HIGH
     output_format: OutputFormat = OutputFormat.PNG
@@ -107,25 +107,18 @@ class GenerationResult:
 # PRICING ESTIMATES (2026)
 # =============================================================================
 
+# GPT Image 2.6 is billed per output token ($30 per 1M, same rate for both
+# models); these per-image figures are rough estimates for budgeting only.
+_PRICING_2_6 = {
+    ImageQuality.LOW: 0.02,
+    ImageQuality.MEDIUM: 0.04,
+    ImageQuality.HIGH: 0.08,
+    ImageQuality.AUTO: 0.05,
+}
+
 PRICING_PER_IMAGE = {
-    ImageModel.GPT_IMAGE_1_5: {
-        ImageQuality.LOW: 0.02,
-        ImageQuality.MEDIUM: 0.04,
-        ImageQuality.HIGH: 0.08,
-        ImageQuality.AUTO: 0.05,
-    },
-    ImageModel.GPT_IMAGE_1: {
-        ImageQuality.LOW: 0.015,
-        ImageQuality.MEDIUM: 0.03,
-        ImageQuality.HIGH: 0.06,
-        ImageQuality.AUTO: 0.04,
-    },
-    ImageModel.GPT_IMAGE_1_MINI: {
-        ImageQuality.LOW: 0.005,
-        ImageQuality.MEDIUM: 0.01,
-        ImageQuality.HIGH: 0.02,
-        ImageQuality.AUTO: 0.012,
-    },
+    ImageModel.GPT_IMAGE_2_6_SUNBURST: _PRICING_2_6,
+    ImageModel.GPT_IMAGE_2_6_FLARE: _PRICING_2_6,
 }
 
 
@@ -487,7 +480,7 @@ class OpenAIImageService:
         Generate a quick preview image (lower cost).
 
         Use this for draft previews before final generation.
-        Uses gpt-image-1-mini for cost efficiency.
+        Uses gpt-image-2.6-flare for speed.
 
         Args:
             product_name: Product name
@@ -498,9 +491,9 @@ class OpenAIImageService:
         Returns:
             GenerationResult with preview image
         """
-        # Use mini model for previews
+        # Use the fast model for previews
         preview_config = config or ImageGenerationConfig(
-            model=ImageModel.GPT_IMAGE_1_MINI,
+            model=ImageModel.GPT_IMAGE_2_6_FLARE,
             quality=ImageQuality.LOW,
             transparent_background=True
         )
@@ -1024,7 +1017,7 @@ def example_generate_granizado_image():
 
     # Configuration for high-quality transparent image
     config = ImageGenerationConfig(
-        model=ImageModel.GPT_IMAGE_1_5,
+        model=ImageModel.GPT_IMAGE_2_6_SUNBURST,
         size=ImageSize.SQUARE_1024,
         quality=ImageQuality.HIGH,
         output_format=OutputFormat.PNG,
@@ -1093,7 +1086,7 @@ def example_with_reference_image():
         style_description="Match the lighting and color grading of the reference image",
         white_elements=["whipped cream"],
         config=ImageGenerationConfig(
-            model=ImageModel.GPT_IMAGE_1_5,
+            model=ImageModel.GPT_IMAGE_2_6_SUNBURST,
             quality=ImageQuality.HIGH,
             transparent_background=True
         )

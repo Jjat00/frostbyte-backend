@@ -59,12 +59,11 @@ PROVIDER_GEMINI = 'gemini'
 # All available models mapped to their provider
 MODEL_PROVIDER_MAP = {
     # OpenAI models
-    'gpt-image-1.5': PROVIDER_OPENAI,
-    'gpt-image-1': PROVIDER_OPENAI,
-    'gpt-image-1-mini': PROVIDER_OPENAI,
+    'gpt-image-2.6-sunburst': PROVIDER_OPENAI,
+    'gpt-image-2.6-flare': PROVIDER_OPENAI,
     # Gemini models
-    'gemini-3-pro-image-preview': PROVIDER_GEMINI,
-    'gemini-3.1-flash-image-preview': PROVIDER_GEMINI,
+    'gemini-nano-banana-3': PROVIDER_GEMINI,
+    'gemini-3-pro-image': PROVIDER_GEMINI,
 }
 
 logger = logging.getLogger(__name__)
@@ -114,14 +113,13 @@ class ImageGenerationRequestSerializer(serializers.Serializer):
     model = serializers.ChoiceField(
         choices=[
             # Gemini models (default)
-            ('gemini-3-pro-image-preview', 'Gemini 3 Pro Image (Best Quality)'),
-            ('gemini-3.1-flash-image-preview', 'Gemini 3.1 Flash Image (Fast)'),
+            ('gemini-nano-banana-3', 'Nano Banana 3 (Latest)'),
+            ('gemini-3-pro-image', 'Nano Banana Pro (Professional)'),
             # OpenAI models
-            ('gpt-image-1.5', 'GPT Image 1.5 (Best Quality)'),
-            ('gpt-image-1', 'GPT Image 1 (Standard)'),
-            ('gpt-image-1-mini', 'GPT Image 1 Mini (Fast/Cheap)'),
+            ('gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst (Detail)'),
+            ('gpt-image-2.6-flare', 'GPT Image 2.6 Flare (Fast)'),
         ],
-        default='gemini-3-pro-image-preview',
+        default='gemini-nano-banana-3',
         required=False
     )
     quality = serializers.ChoiceField(
@@ -257,13 +255,12 @@ class RegenerationRequestSerializer(serializers.Serializer):
     # Optional config overrides
     model = serializers.ChoiceField(
         choices=[
-            ('gemini-3-pro-image-preview', 'Gemini 3 Pro Image'),
-            ('gemini-3.1-flash-image-preview', 'Gemini 3.1 Flash Image'),
-            ('gpt-image-1.5', 'GPT Image 1.5'),
-            ('gpt-image-1', 'GPT Image 1'),
-            ('gpt-image-1-mini', 'GPT Image 1 Mini'),
+            ('gemini-nano-banana-3', 'Nano Banana 3'),
+            ('gemini-3-pro-image', 'Nano Banana Pro'),
+            ('gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst'),
+            ('gpt-image-2.6-flare', 'GPT Image 2.6 Flare'),
         ],
-        default='gemini-3-pro-image-preview',
+        default='gemini-nano-banana-3',
         required=False
     )
     quality = serializers.ChoiceField(
@@ -495,7 +492,7 @@ class ImagePreviewView(APIView):
 
     POST /api/products/images/preview/
 
-    Uses gpt-image-1-mini for fast, cost-effective previews.
+    Uses gpt-image-2.6-flare for fast previews.
     """
 
     permission_classes = [IsAuthenticated]
@@ -760,7 +757,7 @@ class ImageGenerationWithFilesView(APIView):
             white_elements = category_info.get('common_white_elements', [])
 
         # Determine provider from model selection (default to Gemini Pro)
-        selected_model = request.data.get('model', 'gemini-3-pro-image-preview')
+        selected_model = request.data.get('model', 'gemini-nano-banana-3')
         provider = MODEL_PROVIDER_MAP.get(selected_model, PROVIDER_GEMINI)
 
         # Generate

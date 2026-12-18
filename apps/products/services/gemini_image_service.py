@@ -6,8 +6,9 @@ Google's Gemini image generation models. It provides the same interface
 as OpenAIImageService for seamless provider switching.
 
 Technical Notes (Gemini 2026):
-- Model: gemini-3-pro-image-preview (best quality)
-- Model: gemini-3.1-flash-image-preview (fast, efficient)
+- Model: gemini-nano-banana-3 (Nano Banana 3, latest, a 2026-12)
+- Model: gemini-3-pro-image (Nano Banana Pro, professional assets)
+- The -preview image models were shut down on 2026-06-25
 - Supports aspect ratio and image size configuration
 - Image generation via generate_content with IMAGE response modality
 
@@ -37,8 +38,8 @@ logger = logging.getLogger(__name__)
 
 class GeminiImageModel(Enum):
     """Available Gemini image generation models."""
-    GEMINI_3_PRO_IMAGE = "gemini-3-pro-image-preview"          # Best quality
-    GEMINI_3_1_FLASH_IMAGE = "gemini-3.1-flash-image-preview"  # Fast, efficient
+    NANO_BANANA_3 = "gemini-nano-banana-3"     # Latest, fast and efficient
+    GEMINI_3_PRO_IMAGE = "gemini-3-pro-image"  # Nano Banana Pro, professional assets
 
 
 class GeminiAspectRatio(Enum):
@@ -96,7 +97,7 @@ class GeminiGenerationResult:
 
 GEMINI_PRICING_PER_IMAGE = {
     GeminiImageModel.GEMINI_3_PRO_IMAGE: 0.04,
-    GeminiImageModel.GEMINI_3_1_FLASH_IMAGE: 0.02,
+    GeminiImageModel.NANO_BANANA_3: 0.02,
 }
 
 
@@ -235,7 +236,7 @@ class GeminiImageService:
         """
         Generate a quick preview image (lower cost).
 
-        Uses gemini-3.1-flash-image-preview for cost efficiency.
+        Uses gemini-nano-banana-3 for speed and cost efficiency.
 
         Args:
             product_name: Product name
@@ -247,7 +248,7 @@ class GeminiImageService:
             GeminiGenerationResult with preview image
         """
         preview_config = config or GeminiImageConfig(
-            model=GeminiImageModel.GEMINI_3_1_FLASH_IMAGE,
+            model=GeminiImageModel.NANO_BANANA_3,
             image_size=GeminiImageSize.MEDIUM,
         )
 
