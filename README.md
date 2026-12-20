@@ -15,8 +15,8 @@ API REST para gestión de negocios de bebidas preparadas (granizados, frappés, 
 | LangChain + LangGraph | 1.3 / 1.2 | Agente de WhatsApp (Frosty) con memoria en Postgres |
 | Anthropic (`langchain-anthropic`) | 1.7.5 | Modelo principal de Frosty (Claude Sonnet 5.5) |
 | Kapso | - | Puente con la API de WhatsApp (webhook + envío de mensajes) |
-| OpenAI | 2.45.0 | Generación de imágenes (GPT Image 1.5 / 2), respaldo de Frosty, visión, transcripción y textos cortos |
-| Google GenAI | 1.68.0 | Generación de imágenes (Gemini Pro/Flash) |
+| OpenAI | 2.45.0 | Generación de imágenes (GPT Image 2.6), respaldo de Frosty, visión, transcripción y textos cortos |
+| Google GenAI | 1.68.0 | Generación de imágenes (Nano Banana 3 y Pro) |
 | rembg | 2.0.73 | Remoción de fondo con IA (para Gemini) |
 | Cloudflare R2 | - | Almacenamiento de archivos |
 | Spotipy | 2.26+ | SDK Python para Spotify Web API |
@@ -45,6 +45,7 @@ frostbyte-backend/
 │   ├── recetarios/     # Guías de preparación paso a paso
 │   ├── whatsapp/       # Frosty: agente de pedidos por WhatsApp (Kapso + LangGraph)
 │   ├── reservations/   # Reservas de mesas, grupos y Sala VIP
+│   ├── sanidad/        # Registros sanitarios para la visita del IDSN
 │   ├── contests/       # Solo modelos: inscripciones del concurso de disfraces de Halloween 2026
 │   └── polla/          # Solo modelos: datos históricos de la Polla del Mundial 2026
 ├── cli/                # CLI `frostbyte` para agentes y personas (Node, sin dependencias)
@@ -74,7 +75,7 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 #### Privadas (Requiere Autenticación)
 | Feature | Endpoint | Modelo | Descripción |
 |---------|----------|--------|-------------|
-| **Generador de Imágenes** | `POST /ai/generations/` | GPT Image 1.5 / GPT Image 2 / Gemini Pro / Gemini Flash | Genera imágenes profesionales de productos a partir de foto + prompt (modelo seleccionable) |
+| **Generador de Imágenes** | `POST /ai/generations/` | GPT Image 2.6 Sunburst / Flare, Nano Banana 3 / Pro | Genera imágenes profesionales de productos a partir de foto + prompt (modelo seleccionable) |
 | **Sugerencia de Descripción** | `POST /ai/suggest-description/` | GPT-4o-mini | Genera descripciones cortas y atractivas para productos |
 | **Galería de Generaciones** | `GET /ai/generations/` | - | Historial de imágenes generadas por el usuario |
 | **Persistencia a R2** | `POST /ai/generations/{id}/save_to_r2/` | - | Guarda imágenes generadas en Cloudflare R2 |
@@ -172,16 +173,26 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 - **Front**: `/musica/estadisticas` (pestaña del panel de música)
 
 ### Frosty, agente de WhatsApp (`/apps/whatsapp/`)
+- Dos agentes en el mismo número: **Clientes** (pedidos) y **Equipo** (dueño y personal). Cuál atiende lo decide el código por el número que escribe, nunca el modelo
 - Toma pedidos a domicilio y para recoger de principio a fin; los pedidos son `Order` normales (`source=whatsapp`) y llegan al KDS
 - Modelo principal **Claude Sonnet 5.5** (`WHATSAPP_AGENT_MODEL`, esfuerzo `high`) con respaldo **GPT-5.6 Terra** (`WHATSAPP_AGENT_FALLBACK_MODEL`); visión, resumen y transcripción con modelos de OpenAI configurables
 - Una respuesta por ráfaga de mensajes, memoria por contacto con resumen de conversaciones largas, totales calculados por la tool `cotizar_pedido` (el modelo nunca suma)
 - Avisa al cliente los cambios de estado del pedido, retoma conversaciones que quedaron esperando y cede la conversación al equipo cuando hace falta
+- El equipo, desde los números autorizados en el panel, anota gastos y compras de inventario, maneja la carta (prender y apagar, precios, nombres, fotos, productos nuevos, con deshacer) y anota temperaturas y limpieza
+- Resúmenes de ventas al dueño al cerrar el local (día, semana y mes; `OWNER_REPORTS_ENABLED`)
+- Los mensajes que Meta rechaza después de aceptarlos quedan registrados, y los del dueño se reintentan una vez por otra vía
 - Bandeja de chats de solo lectura para el personal (`/whatsapp/conversations/`), stickers y tonos del agente configurables
 - Detalle: [docs/whatsapp-agent.md](docs/whatsapp-agent.md)
 
 ### Reservas (`/apps/reservations/`)
 - Mesas (gratis), grupos grandes (anticipo abonable) y Sala VIP del piso 3 (anticipo + consumo mínimo, por turnos)
 - Panel del staff y avisos en tiempo real por `ws/reservations/`
+
+### Sanidad (`/apps/sanidad/`)
+- Los registros que pide la autoridad sanitaria: temperaturas de neveras y congeladores, limpieza, personal y sus documentos, capacitaciones, mantenimientos y planilla de recepción de materias primas
+- `resumen/` calcula lo que falta hoy, igual para el panel y para Frosty. La jornada va de 6 a. m. a 6 a. m.
+- Recordatorios a la barra por WhatsApp, una hora después de abrir y al cerrar (`SANIDAD_RECORDATORIOS_ENABLED`)
+- Los certificados médicos no se suben: solo se guardan fechas y vencimientos
 
 ### Analytics (`/apps/analytics/`)
 - `financial`: ventas, gastos y margen
@@ -198,17 +209,18 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 ### Generador IA (`/apps/ai_generator/`)
 **Generación Profesional de Imágenes de Productos con IA (Gemini / OpenAI)**
 - **Modelos disponibles** (seleccionables desde el frontend):
-  - `gpt-image-1.5` - OpenAI GPT Image 1.5 (default, transparencia nativa)
-  - `gpt-image-2` - OpenAI GPT Image 2 (sin fondo transparente)
-  - `gemini-3-pro-image-preview` - Google Gemini Pro Image
-  - `gemini-3.1-flash-image-preview` - Google Gemini Flash Image (rápido)
+  - `gpt-image-2.6-sunburst` - OpenAI, trabajo detallado y edición (default)
+  - `gpt-image-2.6-flare` - OpenAI, iteración rápida
+  - `gemini-nano-banana-3` - Google Nano Banana 3
+  - `gemini-3-pro-image` - Google Nano Banana Pro, piezas profesionales
+  - Los IDs viven en `apps/ai_generator/image_models.py`, que también traduce los apagados a su reemplazo
 - **Flujo**:
   1. Usuario carga imagen original (foto básica/celular)
   2. Opcionalmente agrega imagen de referencia para aplicar estilo
-  3. Selecciona modelo de IA (GPT Image 1.5 por defecto)
+  3. Selecciona modelo de IA (GPT Image 2.6 Sunburst por defecto)
   4. Escribe prompt detallado o usa plantillas preestablecidas
   5. IA procesa y genera imagen profesional
-  6. Opción de fondo transparente (OpenAI: nativo, Gemini: rembg post-procesado)
+  6. Opción de fondo transparente (OpenAI: nativo y, si lo rechaza, rembg; Gemini: rembg)
 - **Almacenamiento**:
   - Temporal: Archivos en servidor (se eliminan en 24h)
   - Persistente: Cloudflare R2 para imágenes aprobadas
@@ -264,6 +276,7 @@ Base URL: `http://localhost:8000/api/v1/`
 | WhatsApp | `/whatsapp/conversations/` | Bandeja de chats (solo lectura, staff) |
 | WhatsApp | `/whatsapp/agent-settings/` · `/whatsapp/agent-tones/` · `/whatsapp/stickers/` | Configuración de Frosty |
 | Reservations | `/reservations/` · `/reservations/admin/` | Reservas del cliente y panel del staff |
+| Sanidad | `/sanidad/resumen/` · `/sanidad/temperaturas/` · `/sanidad/limpiezas/` · `/sanidad/planillas/recepcion/` | Pendientes de hoy, registros y planilla (más `equipos`, `tareas`, `manipuladores`, `documentos`, `capacitaciones`, `mantenimientos` y `mantenimientos-registros`) |
 | Music | `/song-requests/` | CRUD solicitudes de canciones |
 | Music | `/song-requests/search/` | Buscar canciones en Spotify |
 | Music | `/song-requests/now_playing/` | Canción reproduciéndose |
@@ -291,7 +304,7 @@ Base URL: `http://localhost:8000/api/v1/`
 | YouTube | `/video-requests/player/next/` | Saltar al siguiente (o limpiar para Mix) |
 | YouTube | `/video-requests/player/pause/` | Pausar reproducción en TV |
 | YouTube | `/video-requests/player/resume/` | Reanudar reproducción en TV |
-| **AI - Imágenes** | **`POST /ai/generations/`** | **Generar imagen con IA (Gemini Pro / Flash / GPT Image 1.5)** |
+| **AI - Imágenes** | **`POST /ai/generations/`** | **Generar imagen con IA (GPT Image 2.6 / Nano Banana)** |
 | **AI - Imágenes** | **`GET /ai/generations/`** | **Historial de generaciones** |
 | **AI - Imágenes** | **`POST /ai/generations/{id}/save_to_r2/`** | **Persistir imagen en Cloudflare R2** |
 | **AI - Imágenes** | **`POST /ai/generations/{id}/save_to_product/`** | **Asignar imagen a producto** |
@@ -373,13 +386,15 @@ Ver [.env.example](.env.example) para todas las variables de entorno disponibles
 | `DATABASE_URL` | URL de conexión PostgreSQL | Sí | Base de datos |
 | `SECRET_KEY` | Clave secreta Django | Sí | Seguridad |
 | `DEBUG` | Modo debug | No | Desarrollo |
-| **`OPENAI_API_KEY`** | **API key de OpenAI** | **Para IA** | **Generación de imágenes (GPT Image 1.5), frases motivacionales, recomendaciones, transcripción de audio y sugerencias de descripción** |
+| **`OPENAI_API_KEY`** | **API key de OpenAI** | **Para IA** | **Generación de imágenes (GPT Image 2.6, proveedor por defecto), frases motivacionales, recomendaciones, transcripción de audio y sugerencias de descripción** |
 | `ANTHROPIC_API_KEY` | API key de Anthropic | Para Frosty | Modelo principal del agente de WhatsApp |
 | `KAPSO_API_KEY` · `KAPSO_WEBHOOK_SECRET` · `KAPSO_PHONE_NUMBER_IDS` | Credenciales de Kapso y números propios | Para Frosty | Webhook y envío de mensajes de WhatsApp |
 | `WHATSAPP_AGENT_*` · `WHATSAPP_*` | Modelo, respaldo, esfuerzo, esperas, rescates y teléfonos del agente | No (tienen default) | Ajustes de Frosty |
+| `OWNER_REPORTS_ENABLED` · `SANIDAD_RECORDATORIOS_ENABLED` | Resúmenes de ventas al dueño y recordatorios de Sanidad por WhatsApp | No (default `False`) | Encender solo en producción: en local le escribirían a gente real |
+| `WHATSAPP_REPORT_TEMPLATE_*` · `WHATSAPP_SANIDAD_TEMPLATE` · `WHATSAPP_OWNER_ALERT_TEMPLATE` | Nombres de las plantillas aprobadas por Meta | No (tienen default) | Avisos fuera de la ventana de 24 h |
 | `GOOGLE_CLIENT_ID` | Client ID de Google | Para clientes | Login de clientes con Google |
 | `DELIVERY_CENTER_LAT` · `DELIVERY_CENTER_LNG` · `DELIVERY_RADIUS_KM` | Centro y radio de respaldo de domicilios | No | Cobertura de domicilios |
-| **`GEMINI_API_KEY`** | **API key de Google Gemini** | **Para IA** | **Generación de imágenes con Gemini (proveedor por defecto)** |
+| **`GEMINI_API_KEY`** | **API key de Google Gemini** | **Para IA** | **Generación de imágenes con Nano Banana** |
 | `R2_*` | Credenciales Cloudflare R2 | Para almacenamiento | Persistencia de imágenes generadas |
 | `REDIS_URL` | URL de Redis | Producción | Channel layers y caché |
 | `SPOTIFY_CLIENT_ID` | Client ID de Spotify Developer | Para música | Integración Spotify |
@@ -404,16 +419,13 @@ Para habilitar todas las funcionalidades de IA en Frostbyte:
    ```
 
 3. **Modelos Utilizados**:
-   - `gemini-3-pro-image-preview`: Generación de imágenes (default, mejor calidad)
-   - `gemini-3.1-flash-image-preview`: Generación de imágenes (rápido)
-   - `gpt-image-1.5`: Generación de imágenes (transparencia nativa)
+   - `gpt-image-2.6-sunburst` (default) y `gpt-image-2.6-flare` (rápido): Generación de imágenes
+   - `gemini-nano-banana-3` y `gemini-3-pro-image`: Generación de imágenes
    - `gpt-4o-mini`: Recomendaciones, frases motivacionales, descripciones
    - `whisper-1`: Transcripción de audio
 
 4. **Límites y Costos**:
-   - Generación con Gemini Pro: ~$0.04 por imagen
-   - Generación con Gemini Flash: ~$0.02 por imagen
-   - Generación con OpenAI GPT Image 1.5: ~$0.04 por imagen
+   - Generación de imágenes: depende del modelo y la calidad; ver los precios vigentes de OpenAI y Google
    - Recomendaciones/frases: ~$0.0001 por request (GPT-4o-mini)
    - Transcripción: ~$0.006 por minuto
    - Las frases motivacionales se cachean 30 minutos para economizar
@@ -511,7 +523,7 @@ El proyecto incluye `railway.toml` (Nixpacks) y Railway despliega solo con cada 
 
 ### JWT Tokens
 - Access token: 12 horas
-- Refresh token: 7 días
+- Refresh token: 90 días (ventana deslizante)
 - Rotación automática habilitada
 - Blacklist después de rotación
 
@@ -548,4 +560,5 @@ python manage.py test
 - `TVState` - Singleton con el estado actual de la pantalla TV (incluye videos del Mix)
 - `WhatsAppContact` - Contacto del agente de WhatsApp con sus preferencias
 - `Reservation` - Reservas de mesas, grupos y Sala VIP
+- `EquipoFrio` / `RegistroTemperatura` / `RegistroLimpieza` / `Mantenimiento` - Registros de Sanidad
 - `Contest` / `ContestEntry` - Concurso de disfraces de Halloween 2026 (solo datos históricos, sin API)
