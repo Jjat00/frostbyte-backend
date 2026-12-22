@@ -139,7 +139,8 @@ productos, como preguntar la carne de una salchipapa. Con Sonnet 5.5 el esfuerzo
 tenía que ser `high`: con `medium` muchas veces no pensaba en un bloque aparte y
 escribía su razonamiento en la respuesta («Perro Especial no es personalizable.
 Falta el pago.» antes del mensaje), y esa nota le llegaba al
-cliente. Con 5.6 se conserva `high`; no se ha vuelto a medir.
+cliente. Con 5.6 se conserva `high`: en 60 conversaciones
+de prueba no se filtró ninguna (2026-12-22); `medium` no se ha vuelto a medir.
 
 Sonnet 5.6 ata cada bloque de pensamiento al historial exacto en que nació y
 responde 400 si vuelve con el historial cambiado. El hilo de Frosty se edita (el
