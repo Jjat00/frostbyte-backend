@@ -2051,7 +2051,7 @@ class ClaudeConRespaldoDeTerraTests(SimpleTestCase):
         self.assertIsInstance(claude, ChatAnthropic)
         self.assertIsNone(claude.temperature, "Haiku 5.5 rechaza temperature")
         self.assertEqual(claude.output_config, {"effort": "low"})
-        payload = agent_chat_model("claude-sonnet-5-5")._get_request_payload("hola")
+        payload = agent_chat_model("claude-sonnet-5-6")._get_request_payload("hola")
         self.assertEqual(
             payload["thinking"]["block_binding"], {"prefix_mismatch_behavior": "drop_block"}
         )

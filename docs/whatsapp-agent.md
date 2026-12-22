@@ -16,7 +16,7 @@ Cliente WhatsApp
       │                        │
       │                        ▼
       └──API mensajes──  Agente LangChain/LangGraph (agent.py)
-                               │   modelo: claude-sonnet-5-5 (WHATSAPP_AGENT_MODEL),
+                               │   modelo: claude-sonnet-5-6 (WHATSAPP_AGENT_MODEL),
                                │   respaldo gpt-5.6-terra (…_FALLBACK_MODEL), esfuerzo high
                                │   memoria: PostgresSaver, thread por contacto+día
                                ▼
@@ -126,7 +126,7 @@ Cliente WhatsApp
 
 ## El modelo
 
-Desde el 2026-10-19 el agente conversa con **`claude-sonnet-5-5`** (Anthropic,
+El agente conversa con **`claude-sonnet-5-6`** (Anthropic,
 vía `ChatAnthropic`, esfuerzo `high`) y, si Claude falla o se niega, `ModelFallbackMiddleware`
 repite el turno con **`gpt-5.6-terra`** (`WHATSAPP_AGENT_FALLBACK_MODEL`). Una
 negativa de Claude llega como respuesta vacía con `stop_reason` «refusal» y un
@@ -135,10 +135,17 @@ middleware la convierte en error para que también salte el respaldo. Sin
 conversaciones, 20 escenarios) dejó a Haiku 5.5 y Terra empatados y Haiku fue
 el principal hasta el 2026-10-19; se cambió a Sonnet porque en los chats reales
 del 16 al 18-10 Haiku (esfuerzo `low`) se saltaba reglas en pedidos de varios
-productos, como preguntar la carne de una salchipapa. Con Sonnet el esfuerzo
-tiene que ser `high`: con `medium` muchas veces no piensa en un bloque aparte y
-escribe su razonamiento en la respuesta («Perro Especial no es personalizable.
-Falta el pago.» antes del mensaje), y esa nota le llega al cliente.
+productos, como preguntar la carne de una salchipapa. Con Sonnet 5.5 el esfuerzo
+tenía que ser `high`: con `medium` muchas veces no pensaba en un bloque aparte y
+escribía su razonamiento en la respuesta («Perro Especial no es personalizable.
+Falta el pago.» antes del mensaje), y esa nota le llegaba al
+cliente. Con 5.6 se conserva `high`; no se ha vuelto a medir.
+
+Sonnet 5.6 ata cada bloque de pensamiento al historial exacto en que nació y
+responde 400 si vuelve con el historial cambiado. El hilo de Frosty se edita (el
+resumen, el prompt con el estado del local, los turnos descartados), así que
+`llm.py` pide `prefix_mismatch_behavior: "drop_block"`: la API descarta el bloque
+viejo y contesta. Sin eso el turno caería a Terra sin que se note.
 
 Lo que sigue describe a **`gpt-5.6-terra`** (OpenAI, familia GPT-5.6), un modelo
 que razona antes de responder. Eso cambia cómo se lo llama y `llm.py` arma los
@@ -173,7 +180,7 @@ seguir al del agente: el cliente está esperando en el chat.
 | `KAPSO_WEBHOOK_SECRET` | Secret definido al crear el webhook en Kapso |
 | `KAPSO_PHONE_NUMBER_IDS` | `phone_number_id` de los números propios, separados por coma |
 | `WHATSAPP_AGENT_ENABLED` | `False` apaga al agente (los webhooks se registran igual) |
-| `WHATSAPP_AGENT_MODEL` | Modelo principal (default `claude-sonnet-5-5`; `claude-*` va por Anthropic, el resto por OpenAI) |
+| `WHATSAPP_AGENT_MODEL` | Modelo principal (default `claude-sonnet-5-6`; `claude-*` va por Anthropic, el resto por OpenAI) |
 | `WHATSAPP_AGENT_FALLBACK_MODEL` | Modelo de respaldo si el principal falla o se niega (default `gpt-5.6-terra`) |
 | `ANTHROPIC_API_KEY` | Clave de Anthropic; sin ella el agente usa directo el modelo de respaldo |
 | `WHATSAPP_AGENT_REASONING_EFFORT` | Cuánto razona antes de responder: `none`, `low`, `medium`, `high` (default), `xhigh`, `max`. Aplica a Claude y a los modelos de razonamiento (GPT-5 en adelante); más esfuerzo = mejor criterio pero más lento y más caro |

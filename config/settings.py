@@ -402,17 +402,19 @@ KAPSO_PHONE_NUMBER_IDS = [
 ]
 # Interruptor general del agente (los webhooks se registran igual, sin responder)
 WHATSAPP_AGENT_ENABLED = os.getenv('WHATSAPP_AGENT_ENABLED', 'True').lower() == 'true'
-# Conversa Claude Sonnet 5.5 y, si falla o se niega, responde Terra en el
-# mismo turno. Desde el 2026-10-19 (antes Haiku 5.5): en los chats del 16 al
-# 18-10 Haiku se saltaba reglas cuando el pedido traía varios productos, como
-# preguntar la carne de una salchipapa, y Jaime prefiere calidad sobre costo.
+# Conversa Claude Sonnet 5.6 y, si falla o se niega, responde Terra en el
+# mismo turno. Sonnet desde el 2026-10-19 (antes Haiku 5.5): en los chats del
+# 16 al 18-10 Haiku se saltaba reglas cuando el pedido traía varios productos,
+# como preguntar la carne de una salchipapa, y Jaime prefiere calidad sobre
+# costo.
 # Sin ANTHROPIC_API_KEY el agente arranca directo con el modelo de respaldo.
-WHATSAPP_AGENT_MODEL = os.getenv('WHATSAPP_AGENT_MODEL', 'claude-sonnet-5-5')
+WHATSAPP_AGENT_MODEL = os.getenv('WHATSAPP_AGENT_MODEL', 'claude-sonnet-5-6')
 WHATSAPP_AGENT_FALLBACK_MODEL = os.getenv('WHATSAPP_AGENT_FALLBACK_MODEL', 'gpt-5.6-terra')
 ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
 # Cuánto razona antes de responder (none|low|medium|high|xhigh|max). Lo usan
 # los modelos de razonamiento (GPT-5 en adelante) y Claude. 'high' con Sonnet
-# 5.5: con 'medium' muchas veces no abría el bloque de pensamiento y razonaba
+# 5.5 (no se ha vuelto a medir con 5.6):
+# con 'medium' muchas veces no abría el bloque de pensamiento y razonaba
 # en el texto visible, y la nota le llegaba al cliente ("Perro Especial no es
 # personalizable. Falta el pago." antes de la respuesta; 4 de 4 corridas el
 # 2026-10-19, 0 de 8 con 'high' y sin más latencia). Solo lo usa el agente (y
