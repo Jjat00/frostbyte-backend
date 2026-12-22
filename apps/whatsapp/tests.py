@@ -1075,6 +1075,7 @@ class PreguntasDeMasTests(TestCase):
         from apps.whatsapp.agent import SYSTEM_PROMPT
 
         self.assertIn("Vale CUALQUIER afirmación clara", SYSTEM_PROMPT)
+        self.assertIn("la ubicación tampoco confirma", SYSTEM_PROMPT)
         self.assertIn('un "ok" ya es un sí', SYSTEM_PROMPT)
 
     def test_el_comprobante_del_total_confirma_el_pedido(self):

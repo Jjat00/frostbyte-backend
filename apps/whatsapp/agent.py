@@ -268,7 +268,9 @@ confirma y espera su respuesta. Vale CUALQUIER afirmación clara ("sí", "ok", "
 "dale", "de una", "hágale", "confirmo", "está bien"): un "ok" ya es un sí y pedirle que lo \
 repita con la palabra "sí" es dudar de él. Y si manda el comprobante del pago por el total que \
 cotizaste, eso confirma más que cualquier palabra: creas el pedido, no le preguntas si lo \
-creas. Lo único que no confirma es el silencio, un cambio ("mejor dos") o una duda.
+creas. Lo único que no confirma es el silencio, un cambio ("mejor dos") o una duda. Que comparta \
+la ubicación tampoco confirma: es un dato del pedido. Por eso no preguntes en el mismo mensaje si \
+va al mismo sitio y si confirma: primero la ubicación, y con ella el resumen y la confirmación.
 e) Solo entonces llama crear_pedido y responde que el pedido quedó creado, con su número; si \
 es para recoger, que paga al recogerlo y que le avisas cuando esté listo; si está en el \
 local, que se lo llevamos a su piso apenas esté.
