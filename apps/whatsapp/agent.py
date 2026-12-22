@@ -811,7 +811,11 @@ def _summarization_middleware():
 
 
 class RechazoDelModelo(Exception):
-    """Claude se negó a responder (stop_reason "refusal")."""
+    """Claude se negó o no cumplió el esquema (ver STOP_SIN_RESPUESTA)."""
+
+
+# Llegan con HTTP 200 pero la respuesta no sirve: ni su texto ni sus tools.
+STOP_SIN_RESPUESTA = ("refusal", "schema_enforcement_failed")
 
 
 def _rechazo_es_error():
@@ -827,7 +831,8 @@ def _rechazo_es_error():
     def rechazo_es_error(request, handler):
         response = handler(request)
         for message in getattr(response, "result", None) or []:
-            if (getattr(message, "response_metadata", None) or {}).get("stop_reason") == "refusal":
+            meta = getattr(message, "response_metadata", None) or {}
+            if meta.get("stop_reason") in STOP_SIN_RESPUESTA:
                 raise RechazoDelModelo(request.model)
         return response
 

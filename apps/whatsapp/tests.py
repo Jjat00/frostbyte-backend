@@ -2051,6 +2051,11 @@ class ClaudeConRespaldoDeTerraTests(SimpleTestCase):
         self.assertIsInstance(claude, ChatAnthropic)
         self.assertIsNone(claude.temperature, "Haiku 5.5 rechaza temperature")
         self.assertEqual(claude.output_config, {"effort": "low"})
+        payload = agent_chat_model("claude-sonnet-5-5")._get_request_payload("hola")
+        self.assertEqual(
+            payload["thinking"]["block_binding"], {"prefix_mismatch_behavior": "drop_block"}
+        )
+        self.assertIn("thinking-binding-controls-2026-08-01", payload["betas"])
         self.assertIsInstance(agent_chat_model("gpt-5.6-terra"), ChatOpenAI)
 
     def _agente(self, principal):
@@ -2070,10 +2075,12 @@ class ClaudeConRespaldoDeTerraTests(SimpleTestCase):
         from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
         from langchain_core.messages import AIMessage
 
-        negativa = AIMessage(content="", response_metadata={"stop_reason": "refusal"})
-        principal = GenericFakeChatModel(messages=iter([negativa]))
-        result = self._agente(principal).invoke({"messages": [("user", "hola")]})
-        self.assertEqual(result["messages"][-1].content, "Te responde Terra")
+        for motivo in agent_mod.STOP_SIN_RESPUESTA:
+            with self.subTest(motivo):
+                negativa = AIMessage(content="", response_metadata={"stop_reason": motivo})
+                principal = GenericFakeChatModel(messages=iter([negativa]))
+                result = self._agente(principal).invoke({"messages": [("user", "hola")]})
+                self.assertEqual(result["messages"][-1].content, "Te responde Terra")
 
     def test_un_error_de_claude_lo_responde_el_respaldo(self):
         from langchain_core.language_models.fake_chat_models import GenericFakeChatModel

@@ -8,8 +8,8 @@ razonamiento se descuentan de ahí, y el esfuerzo se gradúa con
 configurado, así cambiar de modelo (o volver a `gpt-4o-mini`) es cambiar una
 env var y nada más.
 
-Claude (`claude-*`) va por `ChatAnthropic`: no acepta `temperature` (Haiku y
-Sonnet 5.5 rechazan valores no por defecto), piensa siempre en modo adaptativo
+Claude (`claude-*`) va por `ChatAnthropic`: no acepta `temperature` (Haiku 5.5
+y Sonnet 5.6 rechazan valores no por defecto), piensa siempre en modo adaptativo
 y el esfuerzo va en `output_config`.
 """
 
@@ -23,6 +23,21 @@ REASONING_PREFIXES = ("gpt-5", "o1", "o3", "o4")
 # visible, que es lo único que mide quien llama. Sin margen el modelo gasta el
 # cupo pensando y devuelve texto vacío.
 REASONING_BUDGET = 2000
+
+
+# Tope de salida de Claude: el pensamiento también cuenta, y con esfuerzo 'high'
+# un tope corto puede dejar la respuesta vacía o a medias.
+CLAUDE_MAX_TOKENS = 16000
+
+# Un bloque de pensamiento solo vale con el historial exacto en que nació y
+# Sonnet 5.6 responde 400 si cambió. Aquí cambia a menudo: el resumen, la nota
+# del turno, el prompt con el estado del local o un turno descartado. Con esto
+# la API descarta el bloque viejo y contesta, en vez de caer al respaldo.
+CLAUDE_THINKING = {
+    "type": "adaptive",
+    "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+}
+CLAUDE_BETAS = ["thinking-binding-controls-2026-08-01"]
 
 
 def is_reasoning_model(model):
@@ -77,7 +92,9 @@ def agent_chat_model(model, temperature=0.3, effort=None):
         return ChatAnthropic(
             model=model,
             api_key=settings.ANTHROPIC_API_KEY,
-            max_tokens=4096,
+            max_tokens=CLAUDE_MAX_TOKENS,
+            thinking=CLAUDE_THINKING,
+            betas=CLAUDE_BETAS,
             output_config={"effort": _effort(effort)},
         )
     from langchain_openai import ChatOpenAI
