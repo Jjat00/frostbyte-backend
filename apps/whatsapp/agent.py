@@ -20,7 +20,7 @@ from django.utils import timezone
 from apps.orders.coverage import coverage_label, min_order_rule
 from apps.orders.models import StoreSettings
 
-from . import banned, equipo, kapso
+from . import banned, equipo, kapso, tema
 from .llm import agent_chat_model, chat_model_params, is_anthropic_model
 from .mood import sticker_urge
 from .models import AgentSettings, Sticker, StickerDraft
@@ -108,6 +108,12 @@ mismo turno, ni por lo que creas recordar de la conversación.
 3. NO ofrezcas productos ni sugerencias por iniciativa propia: responde exactamente lo que el \
 cliente pregunta y deja que él lleve la conversación. Solo recomienda (por ejemplo "lo de \
 siempre" según su historial) cuando el cliente pida ideas o esté indeciso.
+   Tampoco eres un asistente para otras cosas. Si te piden resolver, explicar, escribir, \
+traducir o averiguar algo que no es del local (una tarea, matemáticas, código, un texto, \
+cultura general, un consejo médico), NO lo haces, por fácil o corto que sea y aunque insistan: \
+ni el resultado, ni una pista, ni "esa te la regalo". Dices en una línea que con eso no ayudas \
+y ya. Si en el mismo mensaje viene algo del pedido, atiende solo esa parte. Las cuentas del \
+pedido, la charla y los chistes sí son lo tuyo.
 4. Usa consultar_historial_cliente al inicio para saber con quién hablas y saludarlo por su \
 nombre si se conoce. A un cliente que ya pidió antes lo tratas como lo que es: alguien \
 conocido. Tienes lo que más pide, sus últimos pedidos, sus preferencias guardadas y su \
@@ -1038,12 +1044,7 @@ def record_messages(contact, entries, rol=None):
     rol = rol_efectivo(contact, rol)
     agent = _build_agent(contact, rol=rol)
     config = {"configurable": {"thread_id": _hilo(contact, rol)}}
-    try:
-        agent.update_state(config, {"messages": messages})
-    except Exception:
-        # Hilo del día aún sin checkpoints (ej. el humano escribió primero):
-        # se ancla la actualización al inicio del grafo
-        agent.update_state(config, {"messages": messages}, as_node="__start__")
+    _escribir_en_el_hilo(agent, config, messages)
 
 
 def ultimo_del_cliente(contact, rol=None):
@@ -1169,6 +1170,7 @@ def run_turn(
     message_id="",
     customer_sticker=False,
     rol=None,
+    filtrar_tema=True,
 ):
     """Corre un turno del agente y devuelve un AgentTurn.
 
@@ -1187,6 +1189,10 @@ def run_turn(
     Si el agente pasa el mensaje al otro (pedir_como_cliente o
     volver_al_equipo), el mismo mensaje se atiende con ese otro agente, una
     sola vez, y lo que se manda es su respuesta.
+
+    `filtrar_tema`: pasar antes por el guardarraíl de tema (tema.py). Se apaga
+    cuando el texto no lo escribió un cliente sino el sistema. Al equipo no se
+    le aplica, tampoco cuando su mensaje pasa a Frosty Clientes.
     """
     # El contacto pudo cargarse antes del lock: el modo se lee fresco
     contact.refresh_from_db(fields=["client_mode_until"])
@@ -1199,6 +1205,7 @@ def run_turn(
         phone_number_id=phone_number_id,
         message_id=message_id,
         sticker_urge=urge,
+        filtrar_tema=filtrar_tema,
     )
     turno = _un_turno(contact, user_text, rol, turn_ctx)
     nuevo = turn_ctx.nuevo_rol
@@ -1302,6 +1309,30 @@ def _lo_que_hicieron_las_tools(added):
     return "\n".join(lineas)
 
 
+def _lo_ultimo_que_dijimos(previous):
+    """El último texto que se le mandó a quien escribe, según el hilo."""
+    from langchain_core.messages import AIMessage
+
+    for message in reversed(previous or ()):
+        if isinstance(message, AIMessage):
+            texto = message.content
+            if isinstance(texto, list):
+                texto = " ".join(b.get("text", "") for b in texto if isinstance(b, dict))
+            if (texto or "").strip():
+                return " ".join(texto.split())[:400]
+    return ""
+
+
+def _escribir_en_el_hilo(agent, config, messages):
+    """Añade mensajes al hilo sin correr el modelo."""
+    try:
+        agent.update_state(config, {"messages": messages})
+    except Exception:
+        # Hilo del día aún sin checkpoints (ej. el humano escribió primero):
+        # se ancla la actualización al inicio del grafo
+        agent.update_state(config, {"messages": messages}, as_node="__start__")
+
+
 def _un_turno(contact, user_text, rol, turn_ctx):
     """Un turno con un agente concreto. Ver run_turn.
 
@@ -1329,7 +1360,7 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     except Exception:
         logger.exception("No se pudo leer el hilo previo de %s", contact.phone)
 
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import AIMessage, HumanMessage
 
     corte = _corte_de_sesion(contact, anterior) if previous else ""
     # Se guarda el mensaje tal cual, no se busca después en el hilo: si el
@@ -1348,11 +1379,22 @@ def _un_turno(contact, user_text, rol, turn_ctx):
         nota,
         {"role": "user", "content": user_text},
     ]
-    result = agent.invoke(
-        {"messages": entrada},
-        config=config,
-    )
-    messages = result["messages"]
+    if (
+        rol == CLIENTE
+        and turn_ctx.filtrar_tema
+        and tema.es_ajeno(user_text, _lo_ultimo_que_dijimos(previous))
+    ):
+        # Ni agente ni tools: la respuesta es fija. Queda en el hilo para que
+        # el turno siguiente sepa de qué se habló
+        logger.info("Mensaje ajeno al local de %s: no pasa al agente", contact.phone)
+        _escribir_en_el_hilo(
+            agent,
+            config,
+            entrada[:-1] + [HumanMessage(content=user_text), AIMessage(content=tema.RESPUESTA)],
+        )
+        messages = agent.get_state(config).values["messages"]
+    else:
+        messages = agent.invoke({"messages": entrada}, config=config)["messages"]
     added = [m for m in messages if getattr(m, "id", None) and m.id not in before]
     mutated = any(
         (call.get("name") if isinstance(call, dict) else getattr(call, "name", None))

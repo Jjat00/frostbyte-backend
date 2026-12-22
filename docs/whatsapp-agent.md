@@ -173,6 +173,16 @@ GPT-5.6, que es lo que importa para leer el monto de un comprobante). La visión
 usa esfuerzo de razonamiento `low` fijo (`media.VISION_REASONING_EFFORT`), sin
 seguir al del agente: el cliente está esperando en el chat.
 
+### El guardarraíl de tema
+
+Frosty atiende el local y nada más: no hace tareas, código, textos ni cultura
+general. Son dos capas. La primera (`tema.py`) lee cada mensaje de un cliente
+con `WHATSAPP_SUMMARY_MODEL` antes de llamar al agente; si todo lo que pide es
+ajeno, sale una respuesta fija y el agente no corre. La segunda es la regla 3
+del prompt, para lo que se cuele y para los mensajes que mezclan una tarea con
+un pedido. Ante la duda, o si el modelo no contesta en 4 segundos, el mensaje
+pasa. Al equipo no se le aplica.
+
 ## Variables de entorno
 
 | Variable | Descripción |

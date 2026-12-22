@@ -5230,6 +5230,10 @@ class DescartarUnTurnoQueResumioTests(TestCase):
     """
 
     def setUp(self):
+        # Estos turnos no van del tema: que no llamen al modelo que lo lee
+        tema = patch("apps.whatsapp.tema.es_ajeno", return_value=False)
+        tema.start()
+        self.addCleanup(tema.stop)
         from langchain.agents import create_agent
         from langchain_core.language_models.fake_chat_models import (
             FakeMessagesListChatModel,
@@ -5368,6 +5372,10 @@ class ClienteQueVuelveTests(TestCase):
     """
 
     def setUp(self):
+        # Estos turnos no van del tema: que no llamen al modelo que lo lee
+        tema = patch("apps.whatsapp.tema.es_ajeno", return_value=False)
+        tema.start()
+        self.addCleanup(tema.stop)
         from apps.business.models import Business
         from apps.products.models import Category, Product, ProductVariant
 

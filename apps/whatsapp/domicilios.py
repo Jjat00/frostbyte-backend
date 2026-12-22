@@ -398,6 +398,8 @@ def avisar(contact, ahora=None):
             # Siempre Frosty Clientes: solo ese agente toma pedidos (y al
             # equipo este aviso no le llega, ver arriba)
             rol=CLIENTE,
+            # Este texto lo escribe el sistema, no un cliente
+            filtrar_tema=False,
         )
         if not turn.replies and turn.sticker is None:
             logger.info("Los domicilios volvieron pero %s no esperaba ninguno", contact.phone)

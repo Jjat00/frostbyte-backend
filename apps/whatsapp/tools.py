@@ -567,7 +567,12 @@ class TurnContext:
     """
 
     def __init__(
-        self, phone_number_id="", message_id="", sticker_urge=None, puede_cambiar_de_rol=True
+        self,
+        phone_number_id="",
+        message_id="",
+        sticker_urge=None,
+        puede_cambiar_de_rol=True,
+        filtrar_tema=False,
     ):
         self.phone_number_id = phone_number_id
         self.message_id = message_id
@@ -579,6 +584,8 @@ class TurnContext:
         # agente. El segundo turno ya no puede volver a cambiar.
         self.puede_cambiar_de_rol = puede_cambiar_de_rol
         self.nuevo_rol = None
+        # Si el mensaje pasa antes por el guardarraíl de tema (ver tema.py)
+        self.filtrar_tema = filtrar_tema
         # Lo que ya salió al chat en este turno, dicho para el modelo. Si el
         # mensaje pasa al otro agente, se le cuenta para que no lo repita.
         self.enviados = []
