@@ -45,6 +45,7 @@ frostbyte-backend/
 │   ├── recetarios/     # Guías de preparación paso a paso
 │   ├── whatsapp/       # Frosty: agente de pedidos por WhatsApp (Kapso + LangGraph)
 │   ├── reservations/   # Reservas de mesas, grupos y Sala VIP
+│   ├── avisos/         # Avisos push al celular del equipo (fase de prueba, solo admin)
 │   ├── sanidad/        # Registros sanitarios para la visita del IDSN
 │   ├── contests/       # Solo modelos: inscripciones del concurso de disfraces de Halloween 2026
 │   └── polla/          # Solo modelos: datos históricos de la Polla del Mundial 2026
@@ -392,6 +393,7 @@ Ver [.env.example](.env.example) para todas las variables de entorno disponibles
 | `WHATSAPP_AGENT_*` · `WHATSAPP_*` | Modelo, respaldo, esfuerzo, esperas, rescates y teléfonos del agente | No (tienen default) | Ajustes de Frosty |
 | `OWNER_REPORTS_ENABLED` · `SANIDAD_RECORDATORIOS_ENABLED` | Resúmenes de ventas al dueño y recordatorios de Sanidad por WhatsApp | No (default `False`) | Encender solo en producción: en local le escribirían a gente real |
 | `WHATSAPP_REPORT_TEMPLATE_*` · `WHATSAPP_SANIDAD_TEMPLATE` · `WHATSAPP_OWNER_ALERT_TEMPLATE` | Nombres de las plantillas aprobadas por Meta | No (tienen default) | Avisos fuera de la ventana de 24 h |
+| `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT` · `PUSH_APP_URL` | Llave privada (32 bytes en base64url), contacto y sitio de los avisos push al equipo | No (sin llave quedan apagados) | Avisos al celular (`apps/avisos`). Cambiar la llave obliga a activarlos otra vez en cada celular |
 | `GOOGLE_CLIENT_ID` | Client ID de Google | Para clientes | Login de clientes con Google |
 | `DELIVERY_CENTER_LAT` · `DELIVERY_CENTER_LNG` · `DELIVERY_RADIUS_KM` | Centro y radio de respaldo de domicilios | No | Cobertura de domicilios |
 | **`GEMINI_API_KEY`** | **API key de Google Gemini** | **Para IA** | **Generación de imágenes con Nano Banana** |

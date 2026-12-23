@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     'apps.whatsapp',
     'apps.reservations',
     'apps.sanidad',
+    'apps.avisos',
     'apps.contests',  # solo modelos: conserva las inscripciones al concurso de Halloween 2026
 ]
 
@@ -527,6 +528,15 @@ BACKEND_PUBLIC_URL = os.getenv(
     'BACKEND_PUBLIC_URL', 'https://frostbyte-backend-production.up.railway.app'
 )
 SITE_URL = os.getenv('SITE_URL', 'https://frostbyte.com.co')
+
+# Avisos push a los celulares del equipo (apps/avisos). Sin la llave quedan
+# apagados. Cambiarla invalida todas las suscripciones: cada celular tendria
+# que activarlos otra vez.
+VAPID_PRIVATE_KEY = os.getenv('VAPID_PRIVATE_KEY', '')
+# Contacto que exigen Apple y Google: una URL https o un mailto:.
+VAPID_SUBJECT = os.getenv('VAPID_SUBJECT', 'https://frostbyte.com.co')
+# Sitio que se abre al tocar el aviso; debe ser el mismo donde se activaron.
+PUSH_APP_URL = os.getenv('PUSH_APP_URL', SITE_URL)
 
 # Zona de cobertura de domicilios: el local (Cra. 8 #18-13, Cumbal). Debe
 # coincidir con STORE_LOCATION del frontend (src/lib/deliveryArea.js)
