@@ -35,4 +35,5 @@ dependencies = [
     "psycopg-pool>=3.3.1",
     "imageio-ffmpeg>=0.6.0",
     "langchain-anthropic>=1.7.5",
+    "pywebpush>=2.5.0",
 ]
