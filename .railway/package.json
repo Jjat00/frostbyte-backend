@@ -1,0 +1,8 @@
+{
+  "name": "frostbyte-backend-railway",
+  "private": true,
+  "description": "Solo para railway.ts. Aquí y no en la raíz para que Nixpacks no tome el backend por una app de Node.",
+  "devDependencies": {
+    "railway": "3.26.0"
+  }
+}

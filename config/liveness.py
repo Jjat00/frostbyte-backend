@@ -11,7 +11,7 @@ Este hilo se pide a sí mismo /healthz/ por el mismo camino que cualquier
 request (daphne, el ASGIHandler de Django, el hilo de la vista). Si falla
 FALLOS_SEGUIDOS veces seguidas, vuelca la pila de todos los hilos al log
 -para saber la próxima vez dónde se trabó- y termina el proceso con código 1.
-Railway lo levanta de nuevo (restartPolicyType ON_FAILURE en railway.toml).
+Railway lo levanta de nuevo (restartPolicyType ON_FAILURE en .railway/railway.ts).
 
 /healthz/ no toca la base a propósito: si Postgres está caído, reiniciar no lo
 arregla, y un reinicio en bucle que corre migrate en cada arranque solo

@@ -517,7 +517,7 @@ frostbyte schema                     # contrato para agentes de todos los comand
 
 ### Configuración Railway
 
-El proyecto incluye `railway.toml` (Nixpacks) y Railway despliega solo con cada push a `main`. El arranque corre `migrate`, los seeds `seed_cocktail_histories` y `seed_food`, `collectstatic` y luego Daphne.
+Railway despliega solo con cada push a `main`. El build (Nixpacks), el arranque y la política de reinicio están en `.railway/railway.ts`; un push **no** aplica cambios de ese archivo: `npm ci --prefix .railway`, `railway config plan`, revisar y `railway config apply`. El arranque corre `migrate`, los seeds `seed_cocktail_histories` y `seed_food`, `collectstatic` y luego Daphne.
 
 - **Vigía de vida** (`config/liveness.py`): un hilo se pide `/healthz/` por el mismo camino que cualquier request; si falla varias veces seguidas, vuelca la pila al log y termina el proceso. Railway lo levanta de nuevo (`restartPolicyType = "ON_FAILURE"`), porque por sí solo no detecta un proceso vivo pero congelado.
 
