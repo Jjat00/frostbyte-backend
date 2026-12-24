@@ -29,7 +29,7 @@ class LlamadosTests(TestCase):
             self.addCleanup(patcher.stop)
         self.webpush = mock
 
-        StoreSettings.objects.update_or_create(pk=1, defaults={"is_open": True})
+        StoreSettings.objects.update_or_create(pk=1, defaults={"is_open": True, "table_calls_enabled": True})
         self.table, _ = Table.objects.update_or_create(
             table_number=5, floor=2, defaults={"table_name": "Mesa 5", "is_active": True}
         )
@@ -149,6 +149,32 @@ class LlamadosTests(TestCase):
         self.assertFalse(available())
         self.assertEqual(self._call().status_code, 409)
         self.assertFalse(TableCall.objects.exists())
+
+    def test_apagado_solo_lo_ve_el_equipo_para_practicar(self):
+        StoreSettings.objects.update(table_calls_enabled=False)
+        customer = User.objects.create_user(username="c2", password="x", role="customer")
+        for client in (self.cliente, self._as(customer)):
+            self.assertFalse(client.get(f"{URL}availability/").json()["available"])
+            response = client.post(URL, {"table_number": 5, "floor": 2}, format="json")
+            self.assertEqual(response.status_code, 409)
+        staff = self._as(self.laura)
+        self.assertTrue(staff.get(f"{URL}availability/").json()["available"])
+        with self.captureOnCommitCallbacks(execute=True):
+            response = staff.post(URL, {"table_number": 5, "floor": 2}, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(self._sent()), 2)
+
+    def test_solo_el_admin_activa_el_boton(self):
+        url = "/api/v1/orders/store-settings/"
+        StoreSettings.objects.update(table_calls_enabled=False)
+        data = {"table_calls_enabled": True}
+        self.assertEqual(self._as(self.laura).patch(url, data, format="json").status_code, 403)
+        self.assertFalse(StoreSettings.load().table_calls_enabled)
+        admin = self._as(User.objects.create_user(username="d", password="x", role="admin"))
+        self.assertTrue(admin.patch(url, data, format="json").json()["table_calls_enabled"])
+        self.assertTrue(StoreSettings.load().table_calls_enabled)
+        bad = admin.patch(url, {"table_calls_enabled": "false"}, format="json")
+        self.assertEqual(bad.status_code, 400)
 
     def test_mesa_inexistente(self):
         self.assertEqual(self._call(table_number=987).status_code, 404)

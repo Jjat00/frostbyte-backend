@@ -86,6 +86,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         GET  -> estado actual.
         PATCH-> actualiza `is_open`, `customer_ordering_enabled`, `opening_time`,
+                `table_calls_enabled` (botón "Pedir atención", solo admin),
                 la zona (`delivery_radius_km`/`delivery_area`) y/o el pedido
                 mínimo (`delivery_min_order` y su zona libre:
                 `delivery_min_order_free_radius_m`/`delivery_min_order_free_area`).
@@ -108,6 +109,21 @@ class OrderViewSet(viewsets.ModelViewSet):
             if "customer_ordering_enabled" in request.data:
                 cfg.customer_ordering_enabled = bool(request.data.get("customer_ordering_enabled"))
                 update_fields.append("customer_ordering_enabled")
+
+            if "table_calls_enabled" in request.data:
+                if not request.user.is_admin:
+                    return Response(
+                        {"detail": "Solo un administrador puede activar el botón de atención."},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                enabled = request.data.get("table_calls_enabled")
+                if not isinstance(enabled, bool):
+                    return Response(
+                        {"table_calls_enabled": "Debe ser true o false."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                cfg.table_calls_enabled = enabled
+                update_fields.append("table_calls_enabled")
 
             # Hora que el agente de WhatsApp le dice al cliente que escribe
             # con el local cerrado. No abre ni cierra nada.
@@ -254,6 +270,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response({
             "is_open": cfg.is_open,
             "customer_ordering_enabled": cfg.customer_ordering_enabled,
+            "table_calls_enabled": cfg.table_calls_enabled,
             "can_order": cfg.is_open and cfg.customer_ordering_enabled,
             # Recoger no tiene interruptor propio: con el local abierto siempre
             # se puede pasar por el pedido.

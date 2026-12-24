@@ -887,6 +887,14 @@ class StoreSettings(models.Model):
         verbose_name="Domicilios en línea activos",
         help_text="Interruptor general para habilitar/pausar los pedidos a domicilio del cliente",
     )
+    table_calls_enabled = models.BooleanField(
+        default=False,
+        verbose_name="Botón «Pedir atención» activo",
+        help_text=(
+            "Si está activo, los clientes ven el botón en la carta de su mesa. "
+            "Apagado, solo lo ve el equipo con sesión iniciada, para practicar."
+        ),
+    )
     opening_time = models.TimeField(
         default=time(13, 30),
         verbose_name="Hora de apertura habitual",

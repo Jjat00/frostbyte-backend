@@ -46,13 +46,19 @@ def subscriptions_on_duty():
     return PushSubscription.objects.filter(user__in=Shift.active().values("user"))
 
 
-def is_available():
-    """Si hoy tiene sentido ofrecerle el botón al cliente: que a alguien le suene."""
+def is_available(user=None):
+    """Si tiene sentido ofrecer el botón: que esté activado y a alguien le suene.
+
+    Con el interruptor apagado solo lo ve el equipo con sesión, para practicar
+    antes de abrirlo a los clientes.
+    """
     from apps.orders.models import StoreSettings
 
+    store = StoreSettings.load()
     return (
         push.is_configured()
-        and StoreSettings.load().is_open
+        and store.is_open
+        and (store.table_calls_enabled or getattr(user, "is_staff_member", False))
         and subscriptions_on_duty().exists()
     )
 

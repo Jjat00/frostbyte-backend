@@ -194,12 +194,14 @@ class StoreSettingsAdmin(PlainSearchAdminMixin, admin.ModelAdmin):
         }),
         ("Atención al cliente", {
             "fields": (
+                "table_calls_enabled",
                 "opening_time",
                 "eta_min_minutes",
                 "eta_max_minutes",
             ),
             "description": (
-                "Lo que el agente de WhatsApp le dice al cliente: si se puede pasar a "
+                "El botón de atención en las mesas y lo que el agente de WhatsApp "
+                "le dice al cliente: si se puede pasar a "
                 "recoger, a qué hora abrimos normalmente y cuánto nos demoramos. La "
                 "demora es una estimación, no una promesa."
             ),

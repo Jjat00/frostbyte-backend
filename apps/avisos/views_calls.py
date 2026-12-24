@@ -46,19 +46,25 @@ def _public(call):
     }
 
 
-class AvailabilityView(PublicView):
+class StaffAwareView(APIView):
+    """Pública, pero reconoce al equipo si manda su sesión (para practicar)."""
+
+    permission_classes = [AllowAny]
+
+
+class AvailabilityView(StaffAwareView):
     def get(self, request):
-        return Response({"available": calls.is_available()})
+        return Response({"available": calls.is_available(request.user)})
 
 
-class CreateCallView(PublicView):
+class CreateCallView(StaffAwareView):
     throttle_classes = [CallThrottle]
 
     def post(self, request):
         serializer = TableCallSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         table = get_object_or_404(Table, is_active=True, **serializer.validated_data)
-        if not calls.is_available():
+        if not calls.is_available(request.user):
             return Response(
                 {"detail": "Ahora no podemos avisar al equipo. Acércate a la barra."}, status=409
             )
