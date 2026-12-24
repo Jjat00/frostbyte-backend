@@ -209,6 +209,14 @@ class StoreSettingsAdmin(PlainSearchAdminMixin, admin.ModelAdmin):
         ("Metadatos", {"fields": ("updated_at",)}),
     )
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # Igual que al cerrar desde el panel: nadie sigue en turno.
+        if "is_open" in form.changed_data and not obj.is_open:
+            from apps.avisos.calls import end_of_day
+
+            end_of_day()
+
     def has_add_permission(self, request):
         # Singleton: solo se permite crear la primera instancia
         return not StoreSettings.objects.exists()
