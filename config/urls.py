@@ -47,6 +47,8 @@ urlpatterns = [
     # Reservas (mesas, grupos y Sala VIP)
     path('api/v1/reservations/', include('apps.reservations.urls')),
     path('api/v1/sanidad/', include('apps.sanidad.urls')),
+    # Llamados de las mesas ("Pedir atención")
+    path('api/v1/table-calls/', include('apps.avisos.urls_calls')),
     # Avisos push al celular del equipo
     path('api/v1/push/', include('apps.avisos.urls')),
 ]

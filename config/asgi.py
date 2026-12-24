@@ -51,3 +51,8 @@ application = ProtocolTypeRouter({
 from config import liveness  # noqa: E402
 
 liveness.start()
+
+# Igual aquí: repite los llamados de mesa que nadie ha tomado.
+from apps.avisos import calls  # noqa: E402
+
+calls.start()

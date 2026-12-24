@@ -1,5 +1,14 @@
+import uuid
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
+
+# Si nadie cierra el local desde el panel, el turno no queda abierto para siempre.
+SHIFT_MAX = timedelta(hours=14)
+# Pasado esto sin que nadie lo tome, el llamado se cierra solo.
+CALL_EXPIRES = timedelta(minutes=10)
 
 
 class PushSubscription(models.Model):
@@ -31,3 +40,110 @@ class PushSubscription(models.Model):
 
     def __str__(self):
         return f"{self.user} · {self.user_agent[:40] or 'dispositivo'}"
+
+
+class Shift(models.Model):
+    """Turno de una persona del equipo. Solo quien está en turno recibe llamados."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="shifts",
+        verbose_name="Usuario",
+    )
+    started_at = models.DateTimeField("Empezó", default=timezone.now)
+    ended_at = models.DateTimeField("Terminó", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Turno"
+        verbose_name_plural = "Turnos"
+        ordering = ["-started_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"],
+                condition=models.Q(ended_at__isnull=True),
+                name="avisos_un_turno_abierto_por_persona",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} · {timezone.localtime(self.started_at):%Y-%m-%d %H:%M}"
+
+    @classmethod
+    def active(cls):
+        return cls.objects.filter(
+            ended_at__isnull=True,
+            started_at__gt=timezone.now() - SHIFT_MAX,
+            user__is_active=True,
+        )
+
+
+class TableCall(models.Model):
+    """Una mesa pidió atención. Lo toma la primera persona que toca "Voy".
+
+    El id es un UUID porque hace de llave: el cliente no tiene sesión y con él
+    consulta o cancela solo su propio llamado.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    table = models.ForeignKey(
+        "orders.Table",
+        on_delete=models.CASCADE,
+        related_name="calls",
+        verbose_name="Mesa",
+    )
+    created_at = models.DateTimeField("Pedido", default=timezone.now, db_index=True)
+    rounds = models.PositiveSmallIntegerField("Veces avisado", default=0)
+    next_notify_at = models.DateTimeField("Próximo aviso", null=True, blank=True)
+    taken_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="table_calls",
+        verbose_name="Quién va",
+    )
+    # Cerrado = alguien va, el cliente canceló o venció. ``taken_at`` los distingue.
+    taken_at = models.DateTimeField("Tomado", null=True, blank=True)
+    closed_at = models.DateTimeField("Cerrado", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Llamado de mesa"
+        verbose_name_plural = "Llamados de mesa"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["table"],
+                condition=models.Q(closed_at__isnull=True),
+                name="avisos_un_llamado_abierto_por_mesa",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.table} · {timezone.localtime(self.created_at):%Y-%m-%d %H:%M}"
+
+    @property
+    def status(self):
+        if self.taken_at:
+            return "taken"
+        if self.closed_at or self.created_at <= timezone.now() - CALL_EXPIRES:
+            return "closed"
+        return "waiting"
+
+    @property
+    def tag(self):
+        """Etiqueta del aviso: la misma en todos los celulares y repeticiones."""
+        return f"mesa-{self.pk}"
+
+    @classmethod
+    def waiting(cls):
+        return cls.objects.filter(
+            closed_at__isnull=True, created_at__gt=timezone.now() - CALL_EXPIRES
+        )
+
+    @classmethod
+    def close_expired(cls):
+        now = timezone.now()
+        cls.objects.filter(closed_at__isnull=True, created_at__lte=now - CALL_EXPIRES).update(
+            closed_at=now, next_notify_at=None
+        )

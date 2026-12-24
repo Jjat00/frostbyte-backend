@@ -45,7 +45,7 @@ frostbyte-backend/
 │   ├── recetarios/     # Guías de preparación paso a paso
 │   ├── whatsapp/       # Frosty: agente de pedidos por WhatsApp (Kapso + LangGraph)
 │   ├── reservations/   # Reservas de mesas, grupos y Sala VIP
-│   ├── avisos/         # Avisos push al celular del equipo (fase de prueba, solo admin)
+│   ├── avisos/         # Avisos push al equipo, turnos y llamados de mesa ("Pedir atención")
 │   ├── sanidad/        # Registros sanitarios para la visita del IDSN
 │   ├── contests/       # Solo modelos: inscripciones del concurso de disfraces de Halloween 2026
 │   └── polla/          # Solo modelos: datos históricos de la Polla del Mundial 2026

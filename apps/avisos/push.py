@@ -44,12 +44,12 @@ def public_key():
     return key.decode() if isinstance(key, bytes) else key
 
 
-def send(subscription, *, title, body, path="/", tag="", ttl=120):
+def send(subscription, *, title, body, path="/", tag="", ttl=120, silent=False):
     """Manda un aviso a un celular. Nunca lanza.
 
     Devuelve ``(ok, motivo)``. ``ok`` significa que Apple o Google aceptaron el
     aviso, no que el celular ya lo mostró. ``ttl`` son los segundos que lo
-    guardan si el celular no tiene conexión.
+    guardan si el celular no tiene conexión. ``silent`` lo muestra sin sonar.
     """
     message = {
         "web_push": 8030,
@@ -59,7 +59,7 @@ def send(subscription, *, title, body, path="/", tag="", ttl=120):
             "navigate": f"{settings.PUSH_APP_URL.rstrip('/')}{path}",
             "lang": "es-CO",
             "tag": tag,
-            "silent": False,
+            "silent": silent,
         },
     }
     try:
@@ -72,7 +72,7 @@ def send(subscription, *, title, body, path="/", tag="", ttl=120):
             vapid_private_key=_vapid(settings.VAPID_PRIVATE_KEY),
             vapid_claims={"sub": settings.VAPID_SUBJECT},
             ttl=ttl,
-            headers={"Urgency": "high"},
+            headers={"Urgency": "normal" if silent else "high"},
             timeout=SEND_TIMEOUT,
         )
     except WebPushException as exc:

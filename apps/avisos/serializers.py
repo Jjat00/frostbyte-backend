@@ -33,3 +33,8 @@ class EndpointSerializer(serializers.Serializer):
 class TestSerializer(EndpointSerializer):
     # La espera sirve para bloquear el celular y ver si el aviso lo despierta.
     delay_minutes = serializers.ChoiceField(choices=[0, 1, 20], default=0)
+
+
+class TableCallSerializer(serializers.Serializer):
+    table_number = serializers.IntegerField(min_value=0)
+    floor = serializers.IntegerField(min_value=0, max_value=100, default=2)
