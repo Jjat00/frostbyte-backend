@@ -133,10 +133,62 @@ class LlamadosTests(TestCase):
         self.assertNotEqual(self._call().json()["id"], pk)
 
     def test_el_cliente_cancela(self):
+        data = self._call().json()
+        self._sent()
+        url = f"{URL}{data['id']}/"
+        # Otro celular que indique la misma mesa ve el estado, pero no la llave.
+        self.assertNotIn("cancel_key", self._call().json())
+        self.assertNotIn("cancel_key", self.cliente.get(url).json())
+        self.assertEqual(self.cliente.delete(url, {}, format="json").status_code, 400)
+        wrong = {"cancel_key": data["id"]}
+        self.assertEqual(self.cliente.delete(url, wrong, format="json").status_code, 403)
+        self.assertEqual(self._sent(), [])
+        right = {"cancel_key": data["cancel_key"]}
+        self.assertEqual(self.cliente.delete(url, right, format="json").json()["status"], "closed")
+        self.assertTrue(all(n["silent"] for _, n in self._sent()))
+
+    def test_pedir_y_cancelar_en_bucle_tiene_tope_aun_con_cuenta(self):
+        customer = User.objects.create_user(username="c3", password="x", role="customer")
+        client = self._as(customer)
+        codes = []
+        for _ in range(7):
+            response = client.post(URL, {"table_number": 5, "floor": 2}, format="json")
+            codes.append(response.status_code)
+            if response.status_code == 201:
+                data = response.json()
+                client.delete(
+                    f"{URL}{data['id']}/", {"cancel_key": data["cancel_key"]}, format="json"
+                )
+        self.assertEqual(codes, [201] * 5 + [429] * 2)
+
+    def test_si_lo_toman_mientras_se_envia_ya_no_suena(self):
         pk = self._call().json()["id"]
         self._sent()
-        self.assertEqual(self.cliente.delete(f"{URL}{pk}/").json()["status"], "closed")
-        self.assertTrue(all(n["silent"] for _, n in self._sent()))
+        TableCall.objects.update(next_notify_at=timezone.now())
+        original = calls.subscriptions_on_duty
+
+        def taken_meanwhile():
+            TableCall.objects.update(taken_by=self.laura, taken_at=timezone.now(),
+                                     closed_at=timezone.now())
+            return original()
+
+        with patch("apps.avisos.calls.subscriptions_on_duty", side_effect=taken_meanwhile):
+            calls.notify_round(pk)
+        self.assertEqual(self._sent(), [])
+
+    def test_quien_deja_de_ser_del_equipo_no_recibe_mas(self):
+        User.objects.filter(pk=self.pedro.pk).update(role="customer")
+        self._call()
+        self.assertEqual([name for name, _ in self._sent()], ["Laura"])
+
+    def test_cerrar_desde_el_admin_de_django_tambien_termina_turnos(self):
+        from django.contrib import admin
+
+        store = StoreSettings.load()
+        store.is_open = False
+        form = type("Form", (), {"changed_data": ["is_open"]})()
+        admin.site._registry[StoreSettings].save_model(None, store, form, True)
+        self.assertFalse(Shift.active().exists())
 
     def test_sin_nadie_en_turno_o_cerrado_no_se_ofrece(self):
         available = lambda: self.cliente.get(f"{URL}availability/").json()["available"]  # noqa: E731

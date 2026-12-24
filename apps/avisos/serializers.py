@@ -38,3 +38,7 @@ class TestSerializer(EndpointSerializer):
 class TableCallSerializer(serializers.Serializer):
     table_number = serializers.IntegerField(min_value=0)
     floor = serializers.IntegerField(min_value=0, max_value=100, default=2)
+
+
+class CancelSerializer(serializers.Serializer):
+    cancel_key = serializers.UUIDField()

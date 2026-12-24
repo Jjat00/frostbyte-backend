@@ -6,28 +6,33 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStaffMember
-from apps.orders.models import Table
+from apps.orders.models import StoreSettings, Table
 
 from . import calls
 from .models import Shift, TableCall
-from .serializers import TableCallSerializer
+from .serializers import CancelSerializer, TableCallSerializer
 
 # Con alguien en camino, tocar otra vez no vuelve a sonar.
 COOLDOWN = timedelta(minutes=1)
+# Pedir y cancelar en bucle haría sonar los celulares sin parar.
+TABLE_LIMIT, TABLE_WINDOW = 5, timedelta(minutes=10)
 # Lo que el equipo ve como "recién tomado".
 RECENT = timedelta(minutes=15)
 
 
-class CallThrottle(AnonRateThrottle):
-    """Tope por IP. Generoso: todos los clientes comparten el WiFi del local.
-    Lo que evita la insistencia es que cada mesa tiene un solo llamado abierto."""
+class CallThrottle(SimpleRateThrottle):
+    """Tope por IP, con o sin cuenta. Generoso: todos los clientes comparten el
+    WiFi del local. La insistencia la frena el tope por mesa."""
 
     scope = "table_call"
     rate = "200/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
 
 
 class PublicView(APIView):
@@ -41,6 +46,9 @@ def _public(call):
         "id": str(call.pk),
         "status": call.status,
         "taken_by": calls.display_name(call.taken_by) if call.taken_at else None,
+        "taken_seconds_ago": int((timezone.now() - call.taken_at).total_seconds())
+        if call.taken_at
+        else None,
         # Ya sonó todas las veces: mejor que se acerque a la barra.
         "unanswered": call.status != "taken" and call.rounds >= calls.MAX_ROUNDS,
     }
@@ -64,11 +72,18 @@ class CreateCallView(StaffAwareView):
         serializer = TableCallSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         table = get_object_or_404(Table, is_active=True, **serializer.validated_data)
+        with transaction.atomic():
+            # Con la configuración bloqueada, apagar el botón y crear un llamado
+            # nunca se cruzan, y dos toques de la misma mesa van en fila.
+            StoreSettings.load()
+            StoreSettings.objects.select_for_update().get(pk=1)
+            return self._create(request, table)
+
+    def _create(self, request, table):
         if not calls.is_available(request.user):
             return Response(
                 {"detail": "Ahora no podemos avisar al equipo. Acércate a la barra."}, status=409
             )
-
         TableCall.close_expired()
         now = timezone.now()
         current = (
@@ -76,16 +91,16 @@ class CreateCallView(StaffAwareView):
             .order_by("-created_at")
             .first()
         )
-        if current is None:
-            try:
-                with transaction.atomic():
-                    current = table.calls.create(created_at=now, next_notify_at=now)
-            except IntegrityError:
-                # Dos personas de la misma mesa tocaron a la vez.
-                current = table.calls.order_by("-created_at").first()
-            else:
-                transaction.on_commit(lambda: calls.background(calls.notify_round, current.pk))
-        return Response(_public(current), status=201)
+        if current is not None:
+            return Response(_public(current), status=200)
+        if table.calls.filter(created_at__gt=now - TABLE_WINDOW).count() >= TABLE_LIMIT:
+            return Response(
+                {"detail": "Ya avisamos varias veces. Acércate a la barra, por favor."}, status=429
+            )
+        call = table.calls.create(created_at=now, next_notify_at=now)
+        transaction.on_commit(lambda: calls.background(calls.notify_round, call.pk))
+        # La llave para cancelar va solo a quien lo pidió, no a quien se suma.
+        return Response({**_public(call), "cancel_key": str(call.cancel_key)}, status=201)
 
 
 class PublicCallView(PublicView):
@@ -97,6 +112,10 @@ class PublicCallView(PublicView):
 
     def delete(self, request, pk):
         call = self.get_call(pk)
+        serializer = CancelSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data["cancel_key"] != call.cancel_key:
+            return Response({"detail": "Solo quien pidió atención puede cancelar."}, status=403)
         calls.cancel(call)
         return Response(_public(call))
 

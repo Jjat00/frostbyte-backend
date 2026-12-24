@@ -71,7 +71,9 @@ class Shift(models.Model):
 
     @classmethod
     def active(cls):
+        # El rol se mira aquí y no solo al empezar: puede cambiar a mitad de turno.
         return cls.objects.filter(
+            models.Q(user__role__in=["admin", "employee"]) | models.Q(user__is_superuser=True),
             ended_at__isnull=True,
             started_at__gt=timezone.now() - SHIFT_MAX,
             user__is_active=True,
@@ -81,8 +83,8 @@ class Shift(models.Model):
 class TableCall(models.Model):
     """Una mesa pidió atención. Lo toma la primera persona que toca "Voy".
 
-    El id es un UUID porque hace de llave: el cliente no tiene sesión y con él
-    consulta o cancela solo su propio llamado.
+    El cliente no tiene sesión: con el id consulta el estado, y solo quien lo
+    pidió recibe la ``cancel_key`` que permite cancelarlo.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -92,6 +94,7 @@ class TableCall(models.Model):
         related_name="calls",
         verbose_name="Mesa",
     )
+    cancel_key = models.UUIDField(default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField("Pedido", default=timezone.now, db_index=True)
     rounds = models.PositiveSmallIntegerField("Veces avisado", default=0)
     next_notify_at = models.DateTimeField("Próximo aviso", null=True, blank=True)

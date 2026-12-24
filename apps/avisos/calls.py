@@ -68,13 +68,17 @@ def display_name(user):
     return (user.first_name.strip() if user else "") or "Alguien del equipo"
 
 
-def _send_all(subscriptions, message):
+def _send_all(subscriptions, message, only_if_waiting=None):
     # Un hilo por celular: uno que no responde no retrasa a los demás.
     for subscription in subscriptions:
-        background(_send_one, subscription, message)
+        background(_send_one, subscription, message, only_if_waiting)
 
 
-def _send_one(subscription, message):
+def _send_one(subscription, message, only_if_waiting=None):
+    # Alguien pudo tomarlo mientras se preparaba la ronda: sonar después de
+    # "Ya va Laura" mandaría a otra persona a la misma mesa.
+    if only_if_waiting and not TableCall.waiting().filter(pk=only_if_waiting).exists():
+        return
     push.send(subscription, **message)
 
 
@@ -102,6 +106,7 @@ def notify_round(call_id):
             "tag": call.tag,
             "ttl": int(REPEAT_EVERY.total_seconds()),
         },
+        only_if_waiting=call.pk,
     )
     return True
 
