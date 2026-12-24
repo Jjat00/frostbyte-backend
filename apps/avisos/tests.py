@@ -37,13 +37,13 @@ class AvisosTests(TestCase):
             "/api/v1/push/test/", {"endpoint": ENDPOINT, **data}, format="json"
         )
 
-    def test_solo_entra_el_admin(self):
-        for role in ("employee", "customer"):
+    def test_entra_el_equipo_y_no_los_clientes(self):
+        for role, expected in (("employee", 200), ("customer", 403)):
             user = User.objects.create_user(username=role, password="x", role=role)
             self.client.force_authenticate(user)
-            self.assertEqual(self.client.get("/api/v1/push/config/").status_code, 403)
-            self.assertEqual(self._subscribe().status_code, 403)
-            self.assertEqual(self._test().status_code, 403)
+            self.assertEqual(self.client.get("/api/v1/push/config/").status_code, expected)
+        self.assertEqual(self._subscribe().status_code, 403)
+        self.assertEqual(self._test().status_code, 403)
 
     def test_la_llave_publica_tiene_el_formato_que_pide_el_navegador(self):
         data = self.client.get("/api/v1/push/config/").json()

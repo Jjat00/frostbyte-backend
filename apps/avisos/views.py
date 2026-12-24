@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsAdminUser
+from apps.accounts.permissions import IsStaffMember
 
 from . import push
 from .models import PushSubscription
@@ -31,9 +31,9 @@ class TestThrottle(UserRateThrottle):
 
 
 class PushView(APIView):
-    """Base de los avisos. En la fase de prueba solo entran administradores."""
+    """Base de los avisos: para el equipo, nunca para clientes con cuenta."""
 
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsStaffMember]
 
 
 class ConfigView(PushView):
