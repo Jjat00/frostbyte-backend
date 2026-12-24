@@ -245,6 +245,11 @@ class OrderViewSet(viewsets.ModelViewSet):
                     from apps.sanidad.recordatorios import al_cerrar
 
                     transaction.on_commit(lambda: al_cerrar(evento))
+                    # Nadie sigue en turno con el local cerrado
+                    if not cfg.is_open:
+                        from apps.avisos.calls import end_of_day
+
+                        end_of_day()
 
         return Response({
             "is_open": cfg.is_open,
