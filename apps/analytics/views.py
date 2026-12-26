@@ -2,7 +2,7 @@ from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from apps.accounts.permissions import IsAdminUser
-from django.db.models import Sum, Count, Case, When, Value, DecimalField, F
+from django.db.models import Sum, Count, Min, Case, When, Value, DecimalField, F
 from django.db.models.functions import TruncMonth, TruncDate
 from django.utils import timezone
 from datetime import timedelta
@@ -363,6 +363,63 @@ class FinancialAnalyticsViewSet(viewsets.ViewSet):
             'data': data,
             'start_date': start_date.isoformat(),
             'end_date': end_date.isoformat(),
+        })
+
+    @action(detail=False, methods=['get'])
+    def totals(self, request):
+        """
+        Total historico y acumulado mes a mes: pedidos, productos vendidos e
+        ingresos desde la primera venta registrada hasta hoy.
+
+        Mismo criterio que el resto del panel: items pagados de pedidos no
+        cancelados, atribuidos a la fecha del pedido.
+        """
+        business_slug = request.query_params.get('business')
+        items = OrderItem.objects.filter(is_paid=True).exclude(
+            order__status=Order.Status.CANCELLED
+        )
+        if business_slug:
+            items = items.filter(product_variant__product__business__slug=business_slug)
+
+        by_month = {
+            row['month'].strftime('%Y-%m'): row
+            for row in items.annotate(month=TruncMonth('order__created_at'))
+            .values('month')
+            .annotate(orders=Count('order_id', distinct=True), units=Sum('quantity'))
+            .order_by()
+        }
+        since = items.aggregate(first=Min('order__created_at'))['first']
+        accumulated = {'orders': 0, 'units': 0, 'revenue': Decimal('0')}
+        data = []
+
+        if since:
+            since = timezone.localtime(since)
+            month = since.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            now = timezone.localtime()
+            # Los meses sin ventas tambien van: el acumulado sigue plano.
+            while month <= now:
+                row = by_month.get(month.strftime('%Y-%m'), {})
+                values = {
+                    'orders': row.get('orders', 0),
+                    'units': row.get('units', 0),
+                    'revenue': self._calculate_revenue(*self._month_range_for(month), business_slug),
+                }
+                for key, value in values.items():
+                    accumulated[key] += value
+                data.append({
+                    'month': month.strftime('%Y-%m'),
+                    **{key: float(v) if key == 'revenue' else v for key, v in values.items()},
+                    **{
+                        f'accumulated_{key}': float(v) if key == 'revenue' else v
+                        for key, v in accumulated.items()
+                    },
+                })
+                month += relativedelta(months=1)
+
+        return Response({
+            'since': since.date().isoformat() if since else None,
+            'totals': {**accumulated, 'revenue': float(accumulated['revenue'])},
+            'data': data,
         })
 
     @action(detail=False, methods=['get'])
