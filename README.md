@@ -68,8 +68,8 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 #### Públicas (Sin Autenticación)
 | Feature | Endpoint | Modelo | Descripción |
 |---------|----------|--------|-------------|
-| **Recomendación por Mood** | `POST /motivational/recommend-mood/` | GPT-4o-mini | Recomienda bebidas según el estado de ánimo del usuario ("tengo calor y quiero algo fuerte") |
-| **Recomendación por Quiz** | `POST /motivational/recommend-quiz/` | GPT-4o-mini | Recomienda bebidas basado en preferencias de temperatura, sabor y alcohol |
+| **Recomendación por Mood** | `POST /motivational/recommend/` | GPT-4o-mini | Recomienda bebidas según el estado de ánimo del usuario ("tengo calor y quiero algo fuerte") |
+| **Recomendación por Quiz** | `POST /motivational/quiz/` | GPT-4o-mini | Recomienda bebidas basado en preferencias de temperatura, sabor y alcohol |
 | **Frase Motivacional Diaria** | `GET /motivational/phrase/` | GPT-4o-mini | Genera frase motivacional o dato histórico basado en la fecha (cacheada 30 min) |
 | **Transcripción de Audio** | `POST /motivational/transcribe/` | Whisper | Transcribe archivos de audio a texto en español |
 
@@ -147,7 +147,7 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 #### Spotify (`/apps/music/`)
 - **Solicitudes de clientes**: Buscan y piden canciones desde el menú digital
 - **Cola automática**: Las canciones se agregan automáticamente a la cola de Spotify del local
-- **Sincronización en tiempo real**: Hilo background sincroniza estados cada 5s con Spotify
+- **Sincronización en tiempo real**: Hilo background sincroniza estados cada 8 s con Spotify
 - **Controles de playback**: play, pause, skip, volumen desde el panel admin
 - **OAuth2**: Flujo Authorization Code con Spotify, tokens con auto-refresh
 - **Cola completa**: El admin ve toda la cola de Spotify, con indicador de cuáles son solicitudes
@@ -189,6 +189,13 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 - Mesas (gratis), grupos grandes (anticipo abonable) y Sala VIP del piso 3 (anticipo + consumo mínimo, por turnos)
 - Panel del staff y avisos en tiempo real por `ws/reservations/`
 
+### Avisos al equipo (`/apps/avisos/`)
+- **Pedir atención**: el cliente toca un botón en la carta de su mesa y el aviso suena en los celulares de quienes están en turno
+- El aviso se repite cada 90 segundos, hasta 4 veces, y se calla cuando alguien toca "Voy". Sin respuesta, el llamado se cierra a los 10 minutos
+- El botón aparece solo si está activado en el estado del local (apagado por defecto), el local está abierto y hay alguien en turno con avisos. Apagado, el equipo con sesión lo sigue viendo para practicar
+- Los turnos terminan al cerrar el local o a las 14 horas
+- Usa Web Push y necesita `VAPID_PRIVATE_KEY`. En iPhone solo funciona con la app instalada en la pantalla de inicio
+
 ### Sanidad (`/apps/sanidad/`)
 - Los registros que pide la autoridad sanitaria: temperaturas de neveras y congeladores, limpieza, personal y sus documentos, capacitaciones, mantenimientos y planilla de recepción de materias primas
 - `resumen/` calcula lo que falta hoy, igual para el panel y para Frosty. La jornada va de 6 a. m. a 6 a. m.
@@ -196,7 +203,7 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 - Los certificados médicos no se suben: solo se guardan fechas y vencimientos
 
 ### Analytics (`/apps/analytics/`)
-- `financial`: ventas, gastos y margen
+- `financial`: ventas, gastos y margen; `totals` da el total histórico y el acumulado mes a mes de pedidos, productos vendidos e ingresos desde la primera venta
 - `channels`: canales, domicilios y registros con Google
 - `schedule`: horario real de apertura y cierre del local por jornada
 
@@ -264,35 +271,43 @@ Base URL: `http://localhost:8000/api/v1/`
 | Products | `/categories/` | CRUD categorías |
 | Products | `/products/` | CRUD productos |
 | Products | `/variants/` | CRUD variantes |
+| Products | `/modifier-groups/` · `/modifier-options/` · `/product-modifiers/` | Opciones de los productos (sabores, tamaños, adiciones) |
 | Orders | `/orders/` | CRUD pedidos |
 | Orders | `/tables/` | Mesas del restaurante |
-| Orders | `/public-orders/` · `/my-orders/` | Pedidos del cliente con Google |
-| Inventory | `/inventory/materials/` | Materias primas |
+| Orders | `/orders/store-settings/` | Estado del local: abierto o cerrado, domicilios, pedido mínimo y botón "Pedir atención" |
+| Orders | `/my-orders/` · `/my-orders/config/` | Pedidos del cliente con Google |
+| Orders | `/public-orders/verify/` · `/public-orders/popular-products/` | Consultar un pedido con su código y productos más pedidos (público) |
+| Inventory | `/inventory/raw-materials/` | Materias primas |
 | Inventory | `/inventory/recipes/` | Recetas |
+| Inventory | `/inventory/purchase-orders/` | Órdenes de compra |
 | Expenses | `/expenses/` | Gastos operacionales |
-| Games | `/games/rooms/` | Salas de juego |
+| Games | `/rooms/` | Salas de juego |
 | Impostor | `/impostor/categories/` · `/impostor/sessions/` | Juego del impostor |
 | Recetarios | `/recetarios/recipes/` | Recetarios de preparación |
 | WhatsApp | `/whatsapp/webhook/` | Webhook de Kapso (firma HMAC) |
 | WhatsApp | `/whatsapp/conversations/` | Bandeja de chats (solo lectura, staff) |
 | WhatsApp | `/whatsapp/agent-settings/` · `/whatsapp/agent-tones/` · `/whatsapp/stickers/` | Configuración de Frosty |
 | Reservations | `/reservations/` · `/reservations/admin/` | Reservas del cliente y panel del staff |
+| Avisos | `/push/config/` · `/push/subscription/` · `/push/test/` | Avisos push en el celular del equipo (staff) |
+| Avisos | `/table-calls/` · `/table-calls/availability/` · `/table-calls/{id}/` | "Pedir atención" desde la mesa (público) |
+| Avisos | `/table-calls/team/` · `/table-calls/shift/` · `/table-calls/{id}/take/` | Llamados, turnos y "Voy" (staff) |
 | Sanidad | `/sanidad/resumen/` · `/sanidad/temperaturas/` · `/sanidad/limpiezas/` · `/sanidad/planillas/recepcion/` | Pendientes de hoy, registros y planilla (más `equipos`, `tareas`, `manipuladores`, `documentos`, `capacitaciones`, `mantenimientos` y `mantenimientos-registros`) |
 | Music | `/song-requests/` | CRUD solicitudes de canciones |
 | Music | `/song-requests/search/` | Buscar canciones en Spotify |
-| Music | `/song-requests/now_playing/` | Canción reproduciéndose |
-| Music | `/song-requests/queue_status/` | Cola de Spotify completa |
-| Music | `/song-requests/spotify_status/` | Estado de conexión Spotify |
-| Music | `/song-requests/player_pause/` | Pausar reproducción |
-| Music | `/song-requests/player_resume/` | Reanudar reproducción |
-| Music | `/song-requests/player_next/` | Siguiente canción |
-| Music | `/song-requests/player_previous/` | Canción anterior |
-| Music | `/song-requests/player_play_track/` | Reproducir canción específica |
-| Music | `/song-requests/player_volume/` | Ajustar volumen |
+| Music | `/song-requests/now-playing/` | Canción reproduciéndose |
+| Music | `/song-requests/queue-status/` | Cola de Spotify completa |
+| Music | `/song-requests/spotify-status/` | Estado de conexión Spotify |
+| Music | `/song-requests/player/pause/` | Pausar reproducción |
+| Music | `/song-requests/player/resume/` | Reanudar reproducción |
+| Music | `/song-requests/player/next/` | Siguiente canción |
+| Music | `/song-requests/player/previous/` | Canción anterior |
+| Music | `/song-requests/player/play-track/` | Reproducir canción específica |
+| Music | `/song-requests/player/volume/` | Ajustar volumen |
 | Music | `/song-requests/lyrics/` | Letras sincronizadas via LRCLib |
 | Spotify Auth | `/spotify/auth/` | Iniciar OAuth con Spotify |
 | Spotify Auth | `/spotify/callback/` | Callback OAuth Spotify |
 | Spotify Auth | `/spotify/disconnect/` | Desconectar Spotify |
+| Music | `/music-stats/` | Estadísticas de música (staff) |
 | Music Settings | `/music-settings/` | Fuente activa (Spotify/YouTube). GET público, PATCH admin |
 | YouTube | `/video-requests/` | CRUD solicitudes de video |
 | YouTube | `/video-requests/search/` | Buscar en YouTube (cacheado 24h) |
@@ -311,10 +326,14 @@ Base URL: `http://localhost:8000/api/v1/`
 | **AI - Imágenes** | **`POST /ai/generations/{id}/save_to_product/`** | **Asignar imagen a producto** |
 | **AI - Imágenes** | **`POST /ai/suggest-description/`** | **Sugerir descripción con IA (GPT-4o-mini)** |
 | **AI - Motivacional** | **`GET /motivational/phrase/`** | **Frase motivacional diaria (GPT-4o-mini)** |
-| **AI - Motivacional** | **`POST /motivational/recommend-mood/`** | **Recomendar por estado de ánimo (GPT-4o-mini)** |
-| **AI - Motivacional** | **`POST /motivational/recommend-quiz/`** | **Recomendar por preferencias (GPT-4o-mini)** |
+| **AI - Motivacional** | **`POST /motivational/recommend/`** | **Recomendar por estado de ánimo (GPT-4o-mini)** |
+| **AI - Motivacional** | **`POST /motivational/quiz/`** | **Recomendar por preferencias (GPT-4o-mini)** |
 | **AI - Motivacional** | **`POST /motivational/transcribe/`** | **Transcribir audio a texto (Whisper)** |
-| Analytics | `/analytics/financial/` · `/analytics/channels/` · `/analytics/schedule/` | Finanzas, canales y clientes, horario del local |
+| Feedback | `/feedback/` | Opiniones de los clientes |
+| Celebración | `/motivational/celebration-card/` · `/motivational/celebration-card/phrase/` | Tarjeta de temporada con IA y dedicatoria sugerida (público) |
+| Analytics | `/analytics/financial/summary/` · `monthly_trend/` · `daily_trend/` · `totals/` · `expenses_breakdown/` · `comparison/` · `by_business/` | Finanzas (admin) |
+| Analytics | `/analytics/channels/summary/` · `monthly/` · `google_users/` | Canales y clientes (admin) |
+| Analytics | `/analytics/schedule/daily/` | Horario real del local (admin) |
 
 Fuera de `/api/v1/`: `GET /healthz/` (salud del proceso, no toca la base).
 
@@ -342,8 +361,8 @@ ws://localhost:8000/ws/reservations/
 
 ### Requisitos Previos
 - Python 3.12+
-- PostgreSQL
-- Redis (opcional, para producción)
+- PostgreSQL (también en desarrollo y para las pruebas; las migraciones crean la extensión `unaccent`)
+- Redis (opcional en desarrollo, necesario en producción)
 
 ### Setup Local
 
@@ -374,6 +393,12 @@ python manage.py runserver
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d db
+```
+
+Este contenedor publica Postgres en el puerto **5434**, no en el 5432 que trae `.env.example`. En `.env`:
+
+```bash
+DATABASE_URL=postgresql://frostbyte:frostbyte@localhost:5434/frostbyte
 ```
 
 ## Configuración
@@ -423,6 +448,7 @@ Para habilitar todas las funcionalidades de IA en Frostbyte:
 3. **Modelos Utilizados**:
    - `gpt-image-2.6-sunburst` (default) y `gpt-image-2.6-flare` (rápido): Generación de imágenes
    - `gemini-nano-banana-3` y `gemini-3-pro-image`: Generación de imágenes
+   - `gpt-image-2.5-flare`, con `gemini-3.1-flash-image` de respaldo: Tarjetas de celebración
    - `gpt-4o-mini`: Recomendaciones, frases motivacionales, descripciones
    - `whisper-1`: Transcripción de audio
 
@@ -537,8 +563,11 @@ Railway despliega solo con cada push a `main`. El build (Nixpacks), el arranque 
 ## Testing
 
 ```bash
-python manage.py test
+python manage.py test               # toda la suite
+python manage.py test apps.orders   # una sola app
 ```
+
+Las pruebas necesitan Postgres (con un usuario que pueda crear bases de datos) y valores en `OPENAI_API_KEY` y `ANTHROPIC_API_KEY`; sirven valores ficticios. Sin las dos claves fallan varias pruebas de Frosty, y sin internet falla `test_cancelo_completo_no_cancela_nada`, que consulta el modelo de verdad; no son fallos del código.
 
 ## Estructura de Modelos
 
@@ -555,6 +584,7 @@ python manage.py test
 - `OperationalExpense` - Gastos
 - `GameRoom` - Salas de juego
 - `AIImageGeneration` - Imágenes generadas
+- `PushSubscription` / `Shift` / `TableCall` - Celulares con avisos, turnos y llamados de mesa
 - `SongRequest` - Solicitudes de canciones Spotify (estados: pending, queued, playing, completed, cancelled, failed)
 - `SpotifyToken` - Token OAuth de Spotify (singleton, auto-refresh)
 - `MusicSettings` - Singleton con la fuente activa (spotify | youtube, default youtube)
