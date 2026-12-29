@@ -180,10 +180,12 @@ Frostbyte incluye múltiples capacidades de IA (OpenAI, Google Gemini y Anthropi
 - Una respuesta por ráfaga de mensajes, memoria por contacto con resumen de conversaciones largas, totales calculados por la tool `cotizar_pedido` (el modelo nunca suma)
 - Avisa al cliente los cambios de estado del pedido, retoma conversaciones que quedaron esperando y cede la conversación al equipo cuando hace falta
 - El equipo, desde los números autorizados en el panel, anota gastos y compras de inventario, maneja la carta (prender y apagar, precios, nombres, fotos, productos nuevos, con deshacer) y anota temperaturas y limpieza
+- El dueño también consulta ventas y finanzas, cuadra inventario, abre o cierra el local, prende los domicilios y maneja los pedidos de las mesas por chat, con la misma API del panel. Lo que no tiene vuelta atrás pide confirmación
+- El agente del equipo es un grafo de especialistas por área; se puede ver con `langgraph dev`
 - Resúmenes de ventas al dueño al cerrar el local (día, semana y mes; `OWNER_REPORTS_ENABLED`)
 - Los mensajes que Meta rechaza después de aceptarlos quedan registrados, y los del dueño se reintentan una vez por otra vía
 - Bandeja de chats de solo lectura para el personal (`/whatsapp/conversations/`), stickers y tonos del agente configurables
-- Detalle: [docs/whatsapp-agent.md](docs/whatsapp-agent.md)
+- Detalle: [docs/whatsapp-agent.md](docs/whatsapp-agent.md) y [docs/frosty-equipo.md](docs/frosty-equipo.md)
 
 ### Reservas (`/apps/reservations/`)
 - Mesas (gratis), grupos grandes (anticipo abonable) y Sala VIP del piso 3 (anticipo + consumo mínimo, por turnos)

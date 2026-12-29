@@ -3,6 +3,10 @@
 Agente de IA que toma pedidos a domicilio por WhatsApp de principio a fin, para
 que la cocina solo cocine. Vive en `apps/whatsapp`.
 
+Cuando escribe el dueño o el personal contesta otro agente, con especialistas por área: ver
+[frosty-equipo.md](frosty-equipo.md), que también trae el mapa de carpetas y cómo ver el grafo en
+LangGraph Studio.
+
 ## Arquitectura
 
 ```
@@ -12,15 +16,15 @@ Cliente WhatsApp
    Kapso  ──webhook──►  POST /api/v1/whatsapp/webhook/   (firma HMAC + idempotencia)
       ▲                        │  responde 200 en <1s
       │                        ▼
-      │                ThreadPoolExecutor (worker.py, lock por teléfono)
+      │                ThreadPoolExecutor (canal/worker.py, lock por teléfono)
       │                        │
       │                        ▼
-      └──API mensajes──  Agente LangChain/LangGraph (turno.py)
+      └──API mensajes──  Agente LangChain/LangGraph (agente/turno.py)
                                │   modelo: claude-sonnet-5-6 (WHATSAPP_AGENT_MODEL),
                                │   respaldo gpt-5.6-terra (…_FALLBACK_MODEL), esfuerzo high
                                │   memoria: PostgresSaver, thread por contacto+día
                                ▼
-                         Tools → ORM (tools.py): menú activo, búsqueda
+                         Tools → ORM (agente/clientes/tools.py): menú activo, búsqueda
                          aproximada de productos, estado tienda, historial,
                          cotizar pedido (totales exactos), verificar cobertura,
                          crear/modificar/cancelar pedido, handoff
@@ -557,7 +561,8 @@ hay. Cotizar y pedir exigen producto, tamaño, categoría y negocio activos (`to
   `ultimos_cambios_carta` y `deshacer_cambio_carta` (7 días, solo lo propio). Deshacer no pisa
   un cambio posterior, ni por chat ni desde el panel. Deshacer una creación borra el producto o
   el tamaño solo si nadie lo tocó ni lo vendió.
-- Borrar, mover de categoría, opciones y costeo siguen solo en el panel.
+- Mover un producto de categoría va por el puente al panel. Borrar, opciones y costeo siguen solo
+  en la web.
 - Chats reales contra el modelo: `PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test
   apps.whatsapp.tests.test_catalogo_con_el_modelo`.
 
@@ -589,8 +594,9 @@ hay. Cotizar y pedir exigen producto, tamaño, categoría y negocio activos (`to
   admin o mandándoselo por WhatsApp), el agente no ve la tool ni la sección del
   prompt, y responde solo con texto.
 - Ser dueño se decide por el número de WhatsApp, sin segundo factor: quien
-  controle esa línea puede cambiar el tono y los stickers del agente. Por eso
-  esas tools no tocan pedidos, precios ni estados.
+  controle esa línea maneja el negocio desde el chat. Por eso las cuentas, las
+  contraseñas y los números autorizados no se abren por ahí, y cada cambio del
+  panel queda registrado (`PanelAction`).
 - Los stickers que manda el **cliente** siguen sin procesarse (llegan como
   "algo que no puedes ver"). El banco es curado por el negocio a propósito:
   reenviar lo que llega de un chat sería publicar contenido sin revisar.
