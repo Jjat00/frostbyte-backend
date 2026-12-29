@@ -28,7 +28,7 @@ import django  # noqa: E402
 django.setup()
 
 from django.conf import settings  # noqa: E402
-from langchain_core.messages import ToolMessage  # noqa: E402
+from langchain_core.messages import HumanMessage, RemoveMessage, ToolMessage  # noqa: E402
 from langgraph.graph import END, START, MessagesState, StateGraph  # noqa: E402
 
 from apps.whatsapp.agente import roles, turno  # noqa: E402
@@ -69,7 +69,17 @@ def construir_completo(contact, turn):
 
     def portero(state):
         contact.refresh_from_db(fields=["client_mode_until"])
-        return {}
+        *antes, mensaje = state["messages"]
+        if roles.rol_del_turno(contact) != roles.CLIENTE or not turno._es_conversacion_nueva(antes):
+            return {}
+        # Como en turno._un_turno: la nota va antes del mensaje
+        return {
+            "messages": [
+                RemoveMessage(id=mensaje.id),
+                HumanMessage(content=turno.NOTA_DEL_TURNO + "\n" + turno.presentacion(contact)),
+                HumanMessage(content=mensaje.content),
+            ]
+        }
 
     def quien_atiende(state):
         return roles.rol_del_turno(contact)
@@ -91,6 +101,10 @@ def construir_completo(contact, turn):
         """
         pase = ultimo_pase(state)
         aviso = "Te toca a ti: contesta este mensaje."
+        nota = turno.presentacion(contact)
+        ya_se_pidio = any(nota in str(m.content) for m in state["messages"])
+        if destino_de[pase.name] == roles.CLIENTE and not ya_se_pidio:
+            aviso += "\n" + nota
         return {"messages": [pase.model_copy(update={"content": aviso})]}
 
     def ultimo_pase(state):
