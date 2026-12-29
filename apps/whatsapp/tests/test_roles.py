@@ -681,3 +681,14 @@ class ElPasoCuentaLoQueYaSeHizoTests(RolesBase):
         ):
             turno = run_turn(self.jaime, "hola, quiero pedir", "pn1", "wamid.1")
         self.assertEqual(turno.sticker, "sticker-saludo")
+
+
+class NumeroCompletoTests(TestCase):
+    def test_un_numero_de_otro_pais_con_los_mismos_diez_digitos_no_es_el_dueno(self):
+        for guardado in ("573164277879", "+57 316 427 7879", "3164277879"):
+            config = AgentSettings(owner_phones=guardado)
+            with self.subTest(guardado=guardado):
+                self.assertTrue(config.is_owner("573164277879"))
+                self.assertTrue(config.is_owner("3164277879"))
+                self.assertFalse(config.is_owner("13164277879"))
+                self.assertFalse(config.is_owner("5213164277879"))

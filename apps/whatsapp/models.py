@@ -754,14 +754,20 @@ def _numbers(value):
     }
 
 
+def _con_pais(digits):
+    """Un celular escrito sin indicativo es de Colombia."""
+    return f"57{digits}" if len(digits) == 10 else digits
+
+
 def _same_number(phone, numbers):
-    """True si `phone` es uno de `numbers` comparando los últimos 10 dígitos."""
+    """True si `phone` es uno de `numbers`. Compara el número completo: con
+    solo los últimos 10 dígitos, uno de otro país pasaría por el dueño."""
     from apps.whatsapp.canal import kapso
 
     digits = re.sub(r"\D", "", str(phone or ""))
-    if not digits or len(digits) < 10 or kapso.is_bsuid(phone):
+    if len(digits) < 10 or kapso.is_bsuid(phone):
         return False
-    return any(number[-10:] == digits[-10:] for number in numbers)
+    return _con_pais(digits) in {_con_pais(number) for number in numbers}
 
 
 class Sticker(models.Model):
