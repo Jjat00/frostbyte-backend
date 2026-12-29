@@ -1,6 +1,7 @@
 """El grafo completo de Frosty para `langgraph dev`: verlo y probarlo.
 
     portero -> clientes | equipo (memoria -> recepcion -> áreas)
+                  ^-- paso --^
 
 Es para desarrollo. En producción el paso entre clientes y equipo lo hace
 turno.run_turn, porque cada uno guarda su propio hilo; aquí van en un solo
@@ -27,7 +28,8 @@ import django  # noqa: E402
 django.setup()
 
 from django.conf import settings  # noqa: E402
-from langgraph.graph import END, START, StateGraph  # noqa: E402
+from langchain_core.messages import ToolMessage  # noqa: E402
+from langgraph.graph import END, START, MessagesState, StateGraph  # noqa: E402
 
 from apps.whatsapp.agente import roles, turno  # noqa: E402
 from apps.whatsapp.agente.clientes.tools import TurnContext, normalize_phone  # noqa: E402
@@ -72,17 +74,41 @@ def construir_completo(contact, turn):
     def quien_atiende(state):
         return roles.rol_del_turno(contact)
 
-    def si_cambio_a(otro):
-        # Una sola vez por mensaje, como en run_turn
+    destino_de = {"pedir_como_cliente": roles.CLIENTE, "volver_al_equipo": roles.EQUIPO}
+
+    def si_cambio_de(rol):
         def decidir(state):
-            if turn.nuevo_rol != otro:
-                return END
-            turn.nuevo_rol, turn.puede_cambiar_de_rol = None, False
-            return otro
+            return "paso" if turn.nuevo_rol not in (None, rol) else END
 
         return decidir
 
-    grafo = StateGraph(EstadoEquipo)
+    def paso(state):
+        """Le entrega el mensaje al otro agente, una sola vez por mensaje.
+
+        En producción cada agente tiene su hilo y al otro le llega el mensaje
+        limpio (turno.run_turn). Aquí comparten uno, y lo que devolvió la tool
+        de pase le dice a quien lo lea que se calle: se cambia por lo contrario.
+        """
+        pase = ultimo_pase(state)
+        aviso = "Te toca a ti: contesta este mensaje."
+        return {"messages": [pase.model_copy(update={"content": aviso})]}
+
+    def ultimo_pase(state):
+        return next(
+            m
+            for m in reversed(state["messages"])
+            if isinstance(m, ToolMessage) and m.name in destino_de
+        )
+
+    def a_quien_paso(state):
+        # Se lee del hilo y no del turno: si se pausa aquí en Studio, al
+        # reanudar el turno es otro
+        turn.nuevo_rol, turn.puede_cambiar_de_rol = None, False
+        return destino_de[ultimo_pase(state).name]
+
+    # Studio pinta una casilla por cada campo de entrada: solo el mensaje, o
+    # el texto acaba escrito en `area` y Frosty recibe un mensaje vacío
+    grafo = StateGraph(EstadoEquipo, input_schema=MessagesState)
     grafo.add_node("portero", portero)
     grafo.add_node(roles.CLIENTE, turno.construir_agente(contact, turn, roles.CLIENTE))
     grafo.add_edge(START, "portero")
@@ -90,8 +116,10 @@ def construir_completo(contact, turn):
     if roles.es_del_equipo(contact):
         grafo.add_node(roles.EQUIPO, turno.construir_agente(contact, turn, roles.EQUIPO))
         destinos.append(roles.EQUIPO)
-        for uno, otro in ((roles.CLIENTE, roles.EQUIPO), (roles.EQUIPO, roles.CLIENTE)):
-            grafo.add_conditional_edges(uno, si_cambio_a(otro), [otro, END])
+        grafo.add_node("paso", paso)
+        for rol in destinos:
+            grafo.add_conditional_edges(rol, si_cambio_de(rol), ["paso", END])
+        grafo.add_conditional_edges("paso", a_quien_paso, destinos)
     else:
         grafo.add_edge(roles.CLIENTE, END)
     grafo.add_conditional_edges("portero", quien_atiende, destinos)

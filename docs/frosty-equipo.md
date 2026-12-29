@@ -129,6 +129,8 @@ trazas van apagadas en `langgraph.json`). Se escribe en `messages` y se ve por q
 - Los dos agentes son los de producción, con sus tools de verdad: **lo que se pruebe cambia la
   base**. Por eso no arranca si `DATABASE_URL` no es local. Necesita las migraciones al día.
 - No le escribe a nadie: al arrancar quita las claves de Kapso y de las notificaciones.
+- En producción cada agente guarda su hilo; en Studio comparten uno, y el nodo `paso` le entrega el
+  mensaje limpio al otro.
 - Escribe como el primer dueño de la configuración de esa base, o como `FROSTY_STUDIO_CELULAR`.
   Con un número cualquiera se ve solo Clientes.
 - La herramienta no está en `pyproject.toml` para que no llegue a producción.
