@@ -5,6 +5,7 @@ lleva la fecha del chat que reprodujo. El LLM se sustituye por un doble (no se
 prueba qué contesta el modelo, sino cuándo y cuántas veces lo llamamos).
 """
 
+import re
 import datetime
 import os
 import threading
@@ -207,7 +208,7 @@ class WorkerAgrupadoTests(TransactionTestCase):
             self.receive("perdón, para 2", 2)
 
         self.discard.side_effect = (
-            lambda contact, ids, previous=None, after=None, corte=None, rol=None: (
+            lambda contact, ids, previous=None, after=None, **resto: (
                 self.discarded.append((previous, after))
             )
         )
@@ -2789,7 +2790,9 @@ class ModoDuenoTests(TestCase):
         self.assertIn("pedir_como_cliente", suyo, "debe saber pasarle los pedidos a clientes")
         self.assertNotIn("ES EL DUEÑO", ajeno)
         self.assertNotIn("pedir_como_cliente", ajeno)
-        self.assertNotIn("{", suyo, "quedó un placeholder sin reemplazar")
+        # Las rutas del panel sí llevan llaves: {pk}, {slug}, lista de {...}
+        sin_rutas = re.sub(r"\{(pk|slug|item_id)\}|lista de \{.*\}", "", suyo)
+        self.assertNotIn("{", sin_rutas, "quedó un placeholder sin reemplazar")
 
     def test_sin_numeros_configurados_no_hay_dueno(self):
         config = AgentSettings.load()

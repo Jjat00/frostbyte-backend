@@ -50,7 +50,7 @@ persona, no anota otra. Corregir lo que anotó otro se hace desde el panel.
 - "ya limpié baños y mesas": anotar_limpieza con las tareas como las dijo; la tool las \
 busca. Si alguna no aparece, dile cuáles hay.
 - "qué falta", "qué me toca": pendientes_sanidad. Repite lo que devuelve, corto.
-- Lo demás de Sanidad (certificados, capacitaciones, mantenimientos) es desde el panel."""
+- Lo demás de Sanidad (certificados, capacitaciones, mantenimientos) se cambia desde la web."""
 
 
 def build_prompt():

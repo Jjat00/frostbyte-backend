@@ -27,7 +27,16 @@ from apps.whatsapp.agente import tema
 from apps.whatsapp.agente.llm import agent_chat_model, chat_model_params, is_anthropic_model
 from apps.whatsapp.agente.voz.mood import sticker_urge
 from apps.whatsapp.models import AgentSettings, Sticker, StickerDraft
-from apps.whatsapp.agente.roles import CLIENTE, EQUIPO, en_modo_cliente, es_del_equipo, pasar_a_cliente, rol_efectivo
+from apps.whatsapp.agente.roles import (
+    CLIENTE,
+    EQUIPO,
+    en_modo_cliente,
+    es_del_equipo,
+    es_dueno,
+    pasar_a_cliente,
+    puede_anotar,
+    rol_efectivo,
+)
 from apps.whatsapp.agente.clientes.tools import SILENCE_MARK, TurnContext, build_tools
 
 logger = logging.getLogger(__name__)
@@ -69,6 +78,9 @@ MUTATING_TOOLS = {
     "crear_producto",
     "agregar_tamano",
     "deshacer_cambio_carta",
+    # Lo demás del panel (equipo/panel.py)
+    "panel_hacer",
+    "panel_confirmar",
     # El paso entre Frosty Equipo y Frosty Clientes (equipo/base.py): el mismo
     # mensaje ya se atendió con el otro agente
     "pedir_como_cliente",
@@ -482,12 +494,15 @@ def _min_order_prompt():
     )
 
 
-def build_system_prompt(contact=None, turn=None, rol=None):
+def build_system_prompt(contact=None, turn=None, rol=None, area=None):
     """Prompt con los datos que dependen del momento, la configuración y el cliente.
 
     `rol`: el de Frosty Clientes o el de Frosty Equipo (ver equipo/base.py); sin
     él lo decide el portero. Los dos comparten los gestos, la voz, el tono,
     las palabras vetadas y la hora; lo demás es de cada uno.
+
+    `area`: el especialista de Frosty Equipo (ver equipo/areas.py); sin ella,
+    las reglas de todas las que tiene esta persona.
 
     Las secciones de lo que puede mandar se arman a la vez que la lista de
     tools (ver tools.build_tools) y con las mismas condiciones: el prompt no
@@ -507,7 +522,7 @@ def build_system_prompt(contact=None, turn=None, rol=None):
     else:
         rol = rol_efectivo(contact, rol)
     if rol == EQUIPO:
-        prompt = equipo.build_prompt(contact, config)
+        prompt = equipo.build_prompt(contact, config, area)
     else:
         prompt = _client_prompt(config)
     return prompt + _shared_prompt(contact, turn, rol, config)
@@ -889,15 +904,17 @@ def _agent_models():
     return principal, (respaldo if respaldo and respaldo != principal else None)
 
 
-def _build_agent(contact, turn=None, rol=None):
-    from langchain.agents import create_agent
+def modelo_principal():
+    return agent_chat_model(_agent_models()[0])
+
+
+def middleware_del_modelo(turn=None):
+    """Lo que rodea a cada llamada al modelo, igual para clientes y equipo:
+    cortar si el mensaje cambió de agente, el respaldo y el caché."""
     from langchain.agents.middleware import ModelFallbackMiddleware
 
     principal, respaldo = _agent_models()
-    middleware = [_summarization_middleware()]
-    if turn is not None:
-        # Primero, para no resumir un hilo que ya no va a seguir
-        middleware.insert(0, _cortar_tras_el_paso(turn))
+    middleware = [_cortar_tras_el_paso(turn)] if turn is not None else []
     if respaldo:
         # Va por fuera del resto: si el principal falla (o se niega), el mismo
         # turno se repite con el respaldo, sin que el cliente lo note.
@@ -911,13 +928,33 @@ def _build_agent(contact, turn=None, rol=None):
             # Con un respaldo de OpenAI la marca se ignora.
             AnthropicPromptCachingMiddleware(ttl="5m", unsupported_model_behavior="ignore"),
         ]
+    return middleware
+
+
+def construir_agente(contact, turn=None, rol=None, checkpointer=None):
+    """El grafo del agente que atiende: el de clientes (un create_agent) o el
+    de equipo (varios especialistas, ver equipo/grafo.py)."""
+    from langchain.agents import create_agent
+
+    if rol_efectivo(contact, rol) == EQUIPO:
+        from apps.whatsapp.agente.equipo.grafo import construir
+
+        return construir(contact, turn, checkpointer)
+    # El corte va primero, para no resumir un hilo que ya no va a seguir
+    middleware = middleware_del_modelo(turn)
+    middleware.insert(1 if turn is not None else 0, _summarization_middleware())
     return create_agent(
-        model=agent_chat_model(principal),
+        model=modelo_principal(),
         tools=build_tools(contact, turn, rol),
         system_prompt=build_system_prompt(contact, turn, rol),
         middleware=middleware,
-        checkpointer=get_checkpointer(),
+        checkpointer=checkpointer,
+        name="frosty_clientes",
     )
+
+
+def _build_agent(contact, turn=None, rol=None):
+    return construir_agente(contact, turn, rol, get_checkpointer())
 
 
 # Cuánto silencio separa una conversación de la siguiente. Por debajo es la
@@ -957,7 +994,13 @@ def _hilo(contact, rol):
     hilo del equipo y es ahí donde hay que borrarlo.
     """
     if rol == EQUIPO:
-        return f"wa:equipo:{contact.phone}"
+        # Un hilo por nivel de permiso: si a un número se le quita uno y sigue
+        # anotando neveras, las cifras que consultó se quedan en un hilo que
+        # ya no se le abre
+        nivel = (
+            "equipo" if es_dueno(contact) else "cuentas" if puede_anotar(contact) else "sanidad"
+        )
+        return f"wa:{nivel}:{contact.phone}"
     return f"wa:{contact.phone}"
 
 
@@ -1156,6 +1199,8 @@ class AgentTurn(NamedTuple):
     discard_turn deshaga el hilo de ese agente y no el del siguiente.
     added: los mensajes que el turno añadió, para contarle al otro agente lo
     que sus tools ya hicieron si el mensaje pasa a él.
+    area: el área del equipo que atendía antes del turno, para devolverla.
+    hilo: el nombre del hilo en que quedó escrito.
     """
 
     replies: tuple
@@ -1167,6 +1212,8 @@ class AgentTurn(NamedTuple):
     corte: object = None
     rol: str = None
     added: tuple = ()
+    area: str = ""
+    hilo: str = ""
 
 
 def run_turn(
@@ -1297,7 +1344,7 @@ def _lo_que_se_hablo(previous):
 
 # Las tools de paso no cuentan como algo hecho: el paso es lo que se está
 # contando
-PASO_TOOLS = {"pedir_como_cliente", "volver_al_equipo"}
+PASO_TOOLS = {"pedir_como_cliente", "volver_al_equipo", "pasar_a"}
 
 
 def _lo_que_hicieron_las_tools(added):
@@ -1340,6 +1387,62 @@ def _escribir_en_el_hilo(agent, config, messages):
         agent.update_state(config, {"messages": messages}, as_node="__start__")
 
 
+SIN_RESULTADO = (
+    "Se interrumpió antes de contestar: no se sabe si quedó hecho. Compruébalo antes de "
+    "repetirlo o de decir que se hizo."
+)
+
+
+def _completar_llamadas(messages):
+    """El hilo con una respuesta para cada tool que se quedó sin ella.
+
+    Un proceso que muere a mitad de una tool deja la llamada huérfana, y el
+    proveedor rechaza desde ahí todos los turnos de ese hilo.
+    """
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    contestadas = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    completos = []
+    for message in messages:
+        completos.append(message)
+        if isinstance(message, AIMessage):
+            completos += [
+                ToolMessage(SIN_RESULTADO, tool_call_id=call["id"], name=call["name"])
+                for call in message.tool_calls
+                if call["id"] not in contestadas
+            ]
+    return completos
+
+
+def _retomar_hilo(agent, config):
+    """El estado del hilo, reparado si el turno anterior se cayó a la mitad.
+
+    En el equipo, lo que alcanzó a hacer un especialista queda en su propio
+    checkpoint hasta que termina. Si el turno se cae antes, eso se pasa al
+    hilo: sin ello, al reintentar el mensaje no sabría que ya sumó el stock o
+    anotó el gasto, y lo haría dos veces.
+    """
+    from langchain_core.messages import RemoveMessage
+    from langgraph.graph.message import REMOVE_ALL_MESSAGES
+
+    state = agent.get_state(config, subgraphs=True)
+    antes = list((state.values or {}).get("messages", []) or [])
+    messages = list(antes)
+    vistos = {m.id for m in messages}
+    for tarea in state.tasks or ():
+        dentro = getattr(tarea.state, "values", None) or {}
+        messages += [m for m in dentro.get("messages", []) if m.id not in vistos]
+    messages = _completar_llamadas(messages)
+    if len(messages) == len(antes):
+        return state
+    logger.warning("El hilo %s venía de un turno a medias: se repara", config["configurable"])
+    _escribir_en_el_hilo(
+        agent, config, [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages]
+    )
+    # La hora del hilo sigue siendo la del último movimiento de verdad
+    return agent.get_state(config)._replace(created_at=state.created_at)
+
+
 def _un_turno(contact, user_text, rol, turn_ctx):
     """Un turno con un agente concreto. Ver run_turn.
 
@@ -1350,17 +1453,21 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     """
     rol = rol_efectivo(contact, rol)
     agent = _build_agent(contact, turn_ctx, rol)
+    hilo = _hilo(contact, rol)
     config = {
         # El hilo se fija una vez con el rol del turno: si el permiso cambia
         # a mitad, el turno y su descarte siguen hablando del mismo hilo
-        "configurable": {"thread_id": _hilo(contact, rol)},
-        "recursion_limit": 20,
+        "configurable": {"thread_id": hilo},
+        # Con el panel, buscar la ruta, los ids y luego cambiar son varios pasos
+        "recursion_limit": 50 if rol == EQUIPO else 20,
     }
     before = set()
     previous = None
     anterior = None
+    area = ""
     try:
-        state = agent.get_state(config)
+        state = _retomar_hilo(agent, config)
+        area = (state.values or {}).get("area") or ""
         previous = tuple((state.values or {}).get("messages", []) or [])
         before = {m.id for m in previous if getattr(m, "id", None)}
         anterior = _ultimo_movimiento(state)
@@ -1430,10 +1537,14 @@ def _un_turno(contact, user_text, rol, turn_ctx):
         corte=nota_corte,
         rol=rol,
         added=tuple(added),
+        area=area,
+        hilo=hilo,
     )
 
 
-def discard_turn(contact, message_ids, previous=None, after=None, corte=None, rol=None):
+def discard_turn(
+    contact, message_ids, previous=None, after=None, corte=None, rol=None, area="", hilo=""
+):
     """Deshace en el hilo un turno que no se llegó a enviar.
 
     Deja la conversación como estaba antes del turno: el mensaje del cliente
@@ -1456,7 +1567,11 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None, ro
     `corte` (AgentTurn.corte) se queda en el hilo: ver AgentTurn.
 
     `rol` (AgentTurn.rol): el hilo del agente que contestó. Sin él, el de
-    ahora.
+    ahora. `hilo` (AgentTurn.hilo) dice cuál fue aunque el permiso haya
+    cambiado desde entonces.
+
+    `area` (AgentTurn.area): la que atendía antes en el equipo. Si quedara la
+    del turno descartado, un "sí" iría a parar a quien no preguntó.
     """
     from langchain_core.messages import RemoveMessage
     from langgraph.graph.message import REMOVE_ALL_MESSAGES
@@ -1465,7 +1580,8 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None, ro
     # solo se borra lo que ese turno escribió en su hilo (ver _hilo)
     rol = rol or rol_efectivo(contact)
     agent = _build_agent(contact, rol=rol)
-    config = {"configurable": {"thread_id": _hilo(contact, rol)}}
+    config = {"configurable": {"thread_id": hilo or _hilo(contact, rol)}}
+    de_antes = {"area": area} if rol == EQUIPO else {}
     actual = agent.get_state(config).values.get("messages", []) or []
     if previous is not None and after is not None:
         if tuple(m.id for m in actual) == tuple(after):
@@ -1476,7 +1592,8 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None, ro
                         RemoveMessage(id=REMOVE_ALL_MESSAGES),
                         *previous,
                         *([corte] if corte is not None else []),
-                    ]
+                    ],
+                    **de_antes,
                 },
             )
             return
@@ -1487,7 +1604,7 @@ def discard_turn(contact, message_ids, previous=None, after=None, corte=None, ro
     conservar = getattr(corte, "id", None)
     borrar = [mid for mid in message_ids if mid in presentes and mid != conservar]
     if borrar:
-        agent.update_state(config, {"messages": [RemoveMessage(id=mid) for mid in borrar]})
+        agent.update_state(config, {"messages": [RemoveMessage(id=mid) for mid in borrar], **de_antes})
 
 
 def run_agent(contact, user_text):

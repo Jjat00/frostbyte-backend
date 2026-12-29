@@ -4,6 +4,7 @@ Invariantes de seguridad: un cliente nunca tiene en las manos una tool del
 equipo, y si por un error futuro la tuviera, la tool se niega sola.
 """
 
+import re
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -226,7 +227,8 @@ class CadaAgenteTieneLoSuyoTests(RolesBase):
         self.assertNotIn("CANCELAR\" ES PAGAR", equipo)
         self.assertIn("LA CARTA POR CHAT", equipo)
         self.assertIn("ANOTAR GASTOS", equipo)
-        self.assertNotIn("{", equipo.replace("{}", ""), "quedó un placeholder")
+        sin_rutas = re.sub(r"\{(pk|slug|item_id)\}|lista de \{.*\}", "", equipo)
+        self.assertNotIn("{", sin_rutas, "quedó un placeholder")
         cliente = build_system_prompt(self.cliente, self.turn)
         self.assertIn("REGLAS DE ORO", cliente)
         for marca in ("ES EL DUEÑO", "LA CARTA POR CHAT", "ANOTAR GASTOS", "DEL EQUIPO de Frostbyte"):
@@ -403,7 +405,7 @@ class LoQueCodexEncontroTests(RolesBase):
                 pass
 
         with patch("apps.whatsapp.agente.turno._build_agent", return_value=Falso()):
-            discard_turn(self.jaime, ("m1",), rol=EQUIPO)
+            discard_turn(self.jaime, ("m1",), rol=EQUIPO, hilo=f"wa:equipo:{JAIME}")
         self.assertEqual(hilos, [f"wa:equipo:{JAIME}"])
 
 
@@ -489,12 +491,13 @@ class ElHiloSaleDelRolDeVerdadTests(RolesBase):
         from langchain_core.messages import AIMessage
 
         class Falso:
-            def get_state(self, cfg):
+            def get_state(self, cfg, **kwargs):
                 hilos.append(cfg["configurable"]["thread_id"])
 
                 class Estado:
                     values = {"messages": []}
                     created_at = None
+                    tasks = ()
 
                 return Estado()
 

@@ -8,6 +8,8 @@ otro cliente. Todas devuelven strings: es lo que el modelo lee.
 import logging
 import re
 import unicodedata
+import threading
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
@@ -576,6 +578,19 @@ class TurnContext:
     ):
         self.phone_number_id = phone_number_id
         self.message_id = message_id
+        # Distingue este mensaje del siguiente (ver panel.panel_confirmar)
+        self.turno_id = message_id or uuid.uuid4().hex
+        # Se leyó algo escrito por un cliente (chats, reseñas): desde ahí todo
+        # cambio del panel pide confirmación
+        self.leyo_terceros = False
+        # Lo que escribió la persona y lo último que se le había dicho, para
+        # leer si de verdad autorizó algo pendiente
+        self.mensaje = ""
+        self.dijimos = ""
+        # Los cambios del panel de un mensaje van de a uno
+        self.candado = threading.Lock()
+        # Para reconocer lo que hizo un intento anterior de este mensaje
+        self.inicio = timezone.now()
         self.posted = False
         self.sticker_urge = sticker_urge
         self.sticker = None
@@ -2005,6 +2020,8 @@ def build_tools(contact, turn=None, rol=None):
     propias = []
     if config.is_owner(contact.phone):
         # La carta: estados, precios, nombres, fotos y productos nuevos
+        # Y todo lo demás del panel, por la misma API que usa la web
+        from apps.whatsapp.agente.equipo.panel import build_admin_tools
         from apps.whatsapp.agente.equipo.catalogo import build_catalog_tools
 
         propias += custodiar(
@@ -2015,6 +2032,7 @@ def build_tools(contact, turn=None, rol=None):
                 quitar_sticker,
                 ajustar_tono,
                 *build_catalog_tools(contact),
+                *build_admin_tools(contact, turn),
             ],
             contact,
             es_dueno,

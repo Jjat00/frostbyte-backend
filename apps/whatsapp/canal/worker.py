@@ -719,6 +719,8 @@ def _run_turn(phone, batch):
                 after=turn.after,
                 corte=turn.corte,
                 rol=turn.rol,
+                area=turn.area,
+                hilo=turn.hilo,
             )
             _requeue(phone, batch)
             return

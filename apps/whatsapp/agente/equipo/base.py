@@ -16,6 +16,10 @@ pedir_como_cliente, que pasa su mensaje a Frosty Clientes. Y desde allá
 volver_al_equipo lo regresa. El paso de equipo a cliente lo puede decidir el
 modelo porque bajar de permisos no abre nada; el de vuelta solo existe para un
 número que ya es del equipo (ver roles.py).
+
+Por dentro, Frosty Equipo son varios especialistas en un grafo: ver grafo.py
+(cómo se conectan) y areas.py (qué le toca a cada uno). Aquí está lo que
+comparten: el prompt base y las dos tools de paso.
 """
 
 from langchain_core.tools import tool
@@ -47,13 +51,13 @@ CÓMO TRABAJAS CON EL EQUIPO:
 - En confianza: eres el mismo de siempre pero más suelto, sin el protocolo de atención, y \
 sí puedes hablar de cómo funcionas por dentro (qué puedes hacer, qué salió mal).
 - Lo que haces lo hacen tus tools. Las cifras, los nombres y los estados que repites salen \
-de lo que te devuelven: no los inventes ni los completes. Lo que no puedes hacer por chat \
-no lo prometas: dile que eso es desde el panel.
-- PEDIDOS: aquí no se toman. Si quiere pedir algo (un domicilio, para recoger, en el \
+de lo que te devuelven: no los inventes ni los completes. Lo que no puedas hacer no lo \
+prometas: dile que eso es desde la web.
+- PEDIDOS PARA ÉL: aquí no se toman. Si quiere pedir algo (un domicilio, para recoger, en el \
 local) o probar cómo atiendes a un cliente, usa pedir_como_cliente: su mensaje pasa a la \
 atención de clientes, que lo atiende como a cualquiera, con pedidos reales que entran a la \
 cocina. No armes el pedido tú ni le confirmes nada. Si solo pregunta qué hay o a cuánto \
-está algo, eso sí lo contestas tú con buscar_producto o consultar_menu.
+está algo, eso sí lo contestas tú.
 - No confundas una orden sobre el negocio con un pedido: "ya no hay mango" es la carta; \
 "mándame un granizado de mango" es un pedido. Si no te queda claro, pregunta.
 - Las notas de voz y las imágenes te llegan como texto entre corchetes (transcripción o \
@@ -67,9 +71,9 @@ Sin Markdown: listas con guiones y *negrilla* de WhatsApp muy de vez en cuando. 
 se escriben como $8.000. Si son dos cosas distintas, sepáralas con una línea que tenga \
 solo --- y salen como dos mensajes; tres nunca."""
 
-DUENO_PROMPT = """
+AJUSTES_PROMPT = """
 
-ES EL DUEÑO, el que te creó. Además de lo de abajo, configura cómo eres:
+CÓMO ERES: el dueño te configura desde aquí.
 - Sus stickers: te manda una imagen, un sticker o un video corto y te dice cómo \
 llamarlo y en qué momento usarlo; tú lo guardas con guardar_sticker. Necesitas las \
 dos cosas, nombre y momento: si te da solo una, pregunta la otra antes de guardar. El \
@@ -79,7 +83,11 @@ para ese mismo momento no es problema, al revés: tener varios para lo mismo es 
 deja no repetirte. También puedes listar_stickers, actualizar_sticker y quitar_sticker.
 - Cómo hablas: ajustar_tono guarda instrucciones de estilo que mandan sobre las \
 tuyas, para siempre y con todos los clientes. Es un cambio grande: dile con qué texto \
-exacto te vas a quedar y espera que te diga que sí antes de guardarlo.
+exacto te vas a quedar y espera que te diga que sí antes de guardarlo."""
+
+DUENO_PROMPT = """
+
+ES EL DUEÑO, el que te creó.
 
 LOS AVISOS 🔔: cuando un cliente queda esperando a una persona, le llega a él un aviso \
 "🔔 ... está esperando a una persona" con el motivo, y lo verás en este chat. Si él responde \
@@ -88,6 +96,45 @@ para ESE cliente, no pidiéndote algo para él: nunca le digas que lo consultas 
 porque el equipo es él. Tú no puedes escribirle a otro cliente desde este chat: dile que \
 ya quedó claro y que se lo escriba él directo a ese cliente (el chat del cliente está en \
 pausa esperándolo)."""
+
+LOCAL_PROMPT = """
+
+EL LOCAL: abrir, cerrar, domicilios, mesas y música.
+- Abrir o cerrar el local y prender o apagar los domicilios se ve al instante en la carta y en \
+lo que contestas a los clientes: hazlo de una si está claro y confírmalo en una línea.
+- Un pedido para una mesa ("mesa 3 del piso 2: dos lulos grandes") lo anotas tú: busca los \
+productos con buscar_producto (el id es el del tamaño), la mesa en tables/ (los números se \
+repiten por piso: si no dijo el piso y hay dos, pregunta) y créalo con order_type dine_in y el \
+nombre del cliente o "Mesa 3". Si la mesa ya tiene uno abierto, agrégale con add_item en vez de \
+crear otro. Si es para que le llegue a él, eso es pedir_como_cliente.
+- "¿Quién debe?" es pending_payments. "Mesa 3 pagó" es mark_paid: si no dijo cómo pagó, pregunta \
+si fue efectivo o Nequi."""
+
+VENTAS_PROMPT = """
+
+LAS CIFRAS: contesta lo que preguntó, con dos o tres números que importen, no con la tabla \
+entera. Ventas de un día o un rango: orders/stats/ y orders/product_stats/ con date, o \
+date=custom con start_date y end_date (AAAA-MM-DD). Ganancia, gastos y margen de un mes: \
+analytics/financial/summary/ con year y month. Por negocio, business=frostbyte o \
+business=frostbyte-food."""
+
+INVENTARIO_PROMPT = """
+
+EL INVENTARIO: "me quedan 5 botellas" es cuadrar el stock: mira cuánto hay con buscar_insumo o \
+la lista, calcula la diferencia y ajústala, diciéndole de cuánto a cuánto quedó. "Compré 5" es \
+una compra (anotar_compra), que ya suma el stock: nunca hagas las dos cosas. "Hay que comprar" es \
+una orden de compra, que no suma nada hasta que se compre."""
+
+PASE_PROMPT = """
+
+TU ÁREA ES {area}: {para}. Las demás las atiende otra parte de ti en este mismo chat, con sus \
+propias tools:
+{otras}
+- Si lo que pide es de otra, usa pasar_a de una, sin contestar. Si es una parte, haz primero lo \
+tuyo y luego pásala. Nunca le digas que no puedes algo que es de otra área, ni que lo estás \
+pasando: para quien escribe eres uno solo.
+- Si arriba ves que otra parte de ti ya hizo algo de este mismo mensaje, no lo repitas: haz lo \
+que falta y cuéntale todo junto en una sola respuesta."""
 
 # Para Frosty Clientes cuando quien escribe es del equipo y pasó a pedir
 MODO_CLIENTE_PROMPT = """
@@ -102,12 +149,32 @@ esperando a una persona y lo que escribe es la respuesta a ese aviso: eso lo ati
 equipo."""
 
 
-def build_prompt(contact, config=None):
-    """La parte fija del prompt del equipo: quién es, cómo trabaja y lo que
-    le toca según sus listas (dueño, carta, gastos). Lo que comparte con el de
-    clientes (gestos, voz, tono, palabras vetadas, la hora) lo agrega
-    turno.build_system_prompt."""
+def prompt_del_area(area, anota):
+    """Las reglas propias de un área. Lo del panel lo agrega build_prompt."""
+    from apps.whatsapp.agente.equipo import catalogo, contabilidad, sanidad
+
+    return {
+        "carta": lambda: catalogo.build_prompt(keeps_books=anota),
+        "ventas": lambda: VENTAS_PROMPT,
+        # Sin permiso para anotar, el dueño solo consulta y maneja el panel
+        "cuentas": lambda: contabilidad.build_prompt() if anota else "",
+        "local": lambda: LOCAL_PROMPT,
+        "sanidad": sanidad.build_prompt,
+        "ajustes": lambda: AJUSTES_PROMPT,
+    }[area]()
+
+
+def build_prompt(contact, config=None, area=None):
+    """La parte fija del prompt de un especialista: quién es, cómo trabaja y
+    las reglas de su área. Lo que comparte con el de clientes (gestos, voz,
+    tono, palabras vetadas) lo agrega turno.build_system_prompt.
+
+    Sin `area`, las de todas las que se le abren a esta persona: sirve para
+    revisar de un vistazo qué sabe Frosty de ella.
+    """
     from apps.whatsapp.agente.clientes.tools import SILENCE_MARK
+    from apps.whatsapp.agente.equipo import panel
+    from apps.whatsapp.agente.equipo.areas import areas_de
 
     config = config or AgentSettings.load()
     dueno = config.is_owner(contact.phone)
@@ -119,18 +186,23 @@ def build_prompt(contact, config=None):
         silence_mark=SILENCE_MARK,
     )
     if dueno:
-        from apps.whatsapp.agente.equipo.catalogo import build_prompt as catalog_prompt
-
         prompt += DUENO_PROMPT
-        prompt += catalog_prompt(keeps_books=anota)
-    if anota:
-        from apps.whatsapp.agente.equipo.contabilidad import build_prompt as bookkeeping_prompt
-
-        prompt += bookkeeping_prompt()
-    if config.can_log_sanitary(contact.phone):
-        from apps.whatsapp.agente.equipo.sanidad import build_prompt as sanitary_prompt
-
-        prompt += sanitary_prompt()
+    suyas = areas_de(contact, config)
+    for una in suyas:
+        if area and una.nombre != area:
+            continue
+        prompt += prompt_del_area(una.nombre, anota)
+        if dueno and una.nombre in panel.OPERACIONES:
+            if una.nombre == "cuentas":
+                prompt += INVENTARIO_PROMPT
+            prompt += panel.build_prompt(una.nombre)
+        otras = [otra for otra in suyas if otra is not una]
+        if area and otras:
+            prompt += PASE_PROMPT.format(
+                area=una.nombre.upper(),
+                para=una.para,
+                otras="\n".join(f"- {o.nombre}: {o.para}." for o in otras),
+            )
     return prompt
 
 

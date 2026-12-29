@@ -7,8 +7,8 @@ el panel: lo apagado deja de salir en la carta y Frosty deja de venderlo en el
 mismo instante (sus tools filtran por `is_active`, también de la categoría y
 del negocio, ver tools.VENDIBLE).
 
-Lo que sigue solo en el panel: borrar, mover de categoría, las opciones
-(modificadores) y el costeo por receta. Necesitan ver el producto completo.
+Lo demás (borrar, mover de categoría, las opciones y el costeo por receta) va
+por el puente al panel, que pide confirmación para borrar (panel.py).
 
 Reparto del trabajo, como en los pedidos y los gastos: el modelo entiende y
 elige (cuál limonada, qué tamaño), el código valida (precios en pesos
@@ -38,7 +38,7 @@ from apps.whatsapp.models import CatalogChange, StickerDraft
 
 logger = logging.getLogger(__name__)
 
-# Tools que escriben (ver agent.MUTATING_TOOLS): rehacer el turno no las
+# Tools que escriben (ver turno.MUTATING_TOOLS): rehacer el turno no las
 # desharía, y crear un producto dos veces lo dejaría repetido en la carta.
 MUTATING = {
     "activar_producto",
@@ -103,8 +103,8 @@ mandó una imagen sin decir para qué, pregúntale si es para un producto, un st
 - Deshacer: ultimos_cambios_carta y deshacer_cambio_carta (hasta 7 días). Sirve para \
 todo lo anterior, también para volver a la foto o al precio de antes y para quitar un \
 producto recién creado.
-- Borrar productos, moverlos de categoría, las opciones (adiciones, salsas) y el costeo \
-NO se hacen por chat: dile que eso es desde el panel (/productos)."""
+- Mover un producto de categoría se hace con panel_hacer. Borrarlo no hace falta: apagarlo lo \
+saca de la carta. Crear categorías, las opciones (adiciones, salsas) y el costeo son desde la web."""
 
 
 def build_prompt(keeps_books=False):

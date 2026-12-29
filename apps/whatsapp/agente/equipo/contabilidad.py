@@ -42,7 +42,7 @@ from apps.whatsapp.models import BookkeepingEntry
 logger = logging.getLogger(__name__)
 
 # Tools que escriben: el turno que las llama no se puede descartar y rehacer,
-# o el gasto quedaría anotado dos veces (ver agent.MUTATING_TOOLS).
+# o el gasto quedaría anotado dos veces (ver turno.MUTATING_TOOLS).
 MUTATING = {"anotar_gasto", "anotar_compra", "anular_anotado"}
 
 # Por debajo de esto, en pesos, casi seguro el modelo se comió los miles ("pagué

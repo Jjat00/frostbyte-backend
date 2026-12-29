@@ -426,6 +426,8 @@ def avisar(contact, ahora=None):
                     after=turn.after,
                     corte=turn.corte,
                     rol=turn.rol,
+                    area=turn.area,
+                    hilo=turn.hilo,
                 )
             return turn
     logger.info("Se le avisó a %s que los domicilios ya están activos", contact.phone)
