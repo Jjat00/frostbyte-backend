@@ -1047,3 +1047,56 @@ class CatalogChange(models.Model):
     def __str__(self):
         target = self.variant or self.product or self.category
         return f"{self.get_kind_display()}: {target} ({self.before} -> {self.after})"
+
+
+class PanelAction(models.Model):
+    """Algo que el dueño hizo en el panel desde WhatsApp (ver agente/equipo/panel.py).
+
+    Es bitácora (quién, qué, cómo estaba antes, qué contestó la API) y también
+    la sala de espera: lo que no tiene vuelta atrás nace PENDING y solo corre
+    cuando su "sí" llega en un mensaje distinto al que lo propuso (`turn_id`).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Esperando confirmación"
+        RUNNING = "running", "En curso"
+        REJECTED = "rejected", "Dijo que no"
+        DONE = "done", "Hecho"
+        FAILED = "failed", "Falló"
+
+    contact = models.ForeignKey(
+        WhatsAppContact,
+        on_delete=models.CASCADE,
+        related_name="panel_actions",
+        verbose_name="Contacto",
+    )
+    method = models.CharField(max_length=6, verbose_name="Método")
+    path = models.CharField(max_length=300, verbose_name="Ruta")
+    data = models.JSONField(default=dict, blank=True, verbose_name="Datos")
+    summary = models.CharField(max_length=300, blank=True, verbose_name="Resumen")
+    turn_id = models.CharField(max_length=160, verbose_name="Mensaje que lo propuso")
+    status = models.CharField(
+        max_length=10, choices=Status.choices, db_index=True, verbose_name="Estado"
+    )
+    status_code = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name="Código")
+    before = models.JSONField(null=True, blank=True, verbose_name="Antes")
+    response = models.JSONField(null=True, blank=True, verbose_name="Respuesta")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Creado")
+    finished_at = models.DateTimeField(null=True, blank=True, verbose_name="Terminado")
+
+    class Meta:
+        verbose_name = "Acción del panel por WhatsApp"
+        verbose_name_plural = "Acciones del panel por WhatsApp"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_status_display()}: {self.summary or self.path}"
+
+    def terminar(self, status, status_code=None, response=None):
+        self.status = status
+        self.status_code = status_code
+        self.response = response
+        self.finished_at = timezone.now()
+        self.save(
+            update_fields=["status", "status_code", "before", "response", "finished_at"]
+        )

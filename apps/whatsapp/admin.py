@@ -11,6 +11,7 @@ from apps.whatsapp.models import (
     BookkeepingEntry,
     CatalogChange,
     ChatMessage,
+    PanelAction,
     SentMessage,
     Sticker,
     WebhookEvent,
@@ -377,6 +378,19 @@ class CatalogChangeAdmin(admin.ModelAdmin):
     list_filter = ("kind",)
     search_fields = ("product__name", "category__name", "contact__phone")
     readonly_fields = [f.name for f in CatalogChange._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(PanelAction)
+class PanelActionAdmin(admin.ModelAdmin):
+    """Lo que el dueño hizo en el panel por chat, con lo que había antes. Solo lectura."""
+
+    list_display = ("created_at", "summary", "status", "method", "path", "contact")
+    list_filter = ("status", "method")
+    search_fields = ("summary", "path", "contact__phone")
+    readonly_fields = [f.name for f in PanelAction._meta.fields]
 
     def has_add_permission(self, request):
         return False
