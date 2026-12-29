@@ -1031,6 +1031,54 @@ def _corte_de_sesion(contact, anterior=None):
     return SESION_PROMPT.format(cuanto=cuanto)
 
 
+PRESENTACION_PROMPT = (
+    "ES TU PRIMERA RESPUESTA DE ESTA CONVERSACIÓN: empiézala presentándote, "
+    "«Hola, (su nombre). Soy {agente}, la IA de Frostbyte.», y ahí mismo sigue como "
+    "siempre, con tu voz: contesta lo que escribió o, si solo saludó, pregúntale "
+    "qué se le antoja. Ese es tu saludo, no pongas otro. {nombre} Solo esta "
+    "vez, y si contestas con botones no hace falta."
+)
+
+
+def _es_conversacion_nueva(messages, corte=""):
+    """Si a este cliente todavía no se le ha contestado en esta conversación.
+
+    No basta con mirar el corte del turno: cuando llega una ráfaga el primer
+    turno se descarta y su corte se queda en el hilo (ver discard_turn), así
+    que el turno que sí se envía ya no trae uno nuevo.
+    """
+    from langchain_core.messages import AIMessage
+
+    if corte:
+        return True
+    for message in reversed(messages):
+        if isinstance(message, AIMessage):
+            return False
+        if str(getattr(message, "id", "") or "").startswith("corte-"):
+            return True
+    return True
+
+
+def presentacion(contact, config=None):
+    """Lo que se le pide a Frosty Clientes al abrir una conversación.
+
+    El nombre va aquí para no depender de que consulte el historial. El de
+    WhatsApp lo pone cada quien y a veces es un emoji o una frase: si sirve
+    para llamar a alguien lo decide el modelo.
+    """
+    config = config or AgentSettings.load()
+    nombre = " ".join((contact.customer_name or contact.profile_name or "").split())[:40]
+    return PRESENTACION_PROMPT.format(
+        agente=config.agent_name or "Frosty",
+        nombre=(
+            f"Aparece como «{nombre}»: usa solo su primer nombre, y si eso no es un "
+            "nombre de persona salúdalo sin nombre."
+            if nombre
+            else "No sabemos su nombre: salúdalo sin él y no se lo preguntes por esto."
+        ),
+    )
+
+
 def _ultimo_movimiento(state):
     """Cuándo se escribió por última vez en el hilo, o None si no existe.
 
@@ -1485,8 +1533,13 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     # Lo volátil del turno entra al hilo y no al system (ver nota_del_turno).
     # Va antes del mensaje para que el último del cliente siga siendo el
     # suyo (ultimo_del_cliente).
+    # Sin `previous` no se pudo leer el hilo: no se sabe si ya se presentó
+    nueva = rol == CLIENTE and previous is not None and _es_conversacion_nueva(previous, corte)
+    texto_nota = nota_del_turno(contact, turn_ctx, rol)
+    if nueva:
+        texto_nota += "\n\n" + presentacion(contact)
     nota = HumanMessage(
-        content=nota_del_turno(contact, turn_ctx, rol),
+        content=texto_nota,
         id=f"nota-{uuid.uuid4().hex}",
     )
     entrada = ([nota_corte] if nota_corte else []) + [
@@ -1504,10 +1557,14 @@ def _un_turno(contact, user_text, rol, turn_ctx):
         # Ni agente ni tools: la respuesta es fija. Queda en el hilo para que
         # el turno siguiente sepa de qué se habló
         logger.info("Mensaje ajeno al local de %s: no pasa al agente", contact.phone)
+        respuesta = tema.RESPUESTA
+        if nueva:
+            agente = AgentSettings.load().agent_name or "Frosty"
+            respuesta = f"Hola, soy {agente}, la IA de Frostbyte. {respuesta}"
         _escribir_en_el_hilo(
             agent,
             config,
-            entrada[:-1] + [HumanMessage(content=user_text), AIMessage(content=tema.RESPUESTA)],
+            entrada[:-1] + [HumanMessage(content=user_text), AIMessage(content=respuesta)],
         )
         messages = agent.get_state(config).values["messages"]
     else:

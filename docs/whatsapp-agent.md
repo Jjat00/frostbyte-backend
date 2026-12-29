@@ -319,7 +319,7 @@ que quiere hacer suele ser de un toque:
 
 | Campo | Para qué |
 | --- | --- |
-| Nombre del agente | Con qué nombre se presenta (por defecto `Frosty`). |
+| Nombre del agente | Con qué nombre se presenta (por defecto `Frosty`): «Hola, Ana. Soy Frosty, la IA de Frostbyte», una vez por conversación (la primera, o tras 6 horas de silencio). Solo a clientes; ver `turno.presentacion`. |
 | Tono y personalidad | Texto libre que se añade al final del prompt y manda sobre el estilo por defecto (ej. "trata al cliente de usted", "sin emojis"). |
 | Puede mandar stickers / reaccionar / fotos / botones | Cuatro interruptores. |
 

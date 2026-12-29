@@ -5511,6 +5511,54 @@ class ClienteQueVuelveTests(TestCase):
         textos = [m.content for m in grafo.get_state(config).values["messages"]]
         self.assertFalse(any("conversación NUEVA" in str(t) for t in textos))
 
+    def _hilo_de_mentira(self):
+        from langchain.agents import create_agent
+        from langchain_core.language_models.fake_chat_models import (
+            FakeMessagesListChatModel,
+        )
+        from langchain_core.messages import AIMessage
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        grafo = create_agent(
+            model=FakeMessagesListChatModel(responses=[AIMessage(content="¡Hola!")]),
+            tools=[],
+            system_prompt="eres frosty",
+            checkpointer=InMemorySaver(),
+        )
+        parche = patch.object(agent_mod, "_build_agent", return_value=grafo)
+        parche.start()
+        self.addCleanup(parche.stop)
+
+    def _pide_presentarse(self, turno):
+        return any("PRIMERA RESPUESTA" in str(m.content) for m in turno.added)
+
+    def test_se_presenta_una_vez_por_conversacion(self):
+        self._hilo_de_mentira()
+        self.assertTrue(self._pide_presentarse(agent_mod.run_turn(self.contact, "Hola")))
+        self.assertFalse(self._pide_presentarse(agent_mod.run_turn(self.contact, "un granizado")))
+        en_un_dia = timezone.now() + datetime.timedelta(days=1)
+        with patch.object(agent_mod.timezone, "now", return_value=en_un_dia):
+            self.assertTrue(self._pide_presentarse(agent_mod.run_turn(self.contact, "Hola")))
+
+    def test_si_el_primer_turno_se_descarta_se_presenta_en_el_que_sale(self):
+        self._hilo_de_mentira()
+        agent_mod.run_turn(self.contact, "Hola")
+        en_un_dia = timezone.now() + datetime.timedelta(days=1)
+        with patch.object(agent_mod.timezone, "now", return_value=en_un_dia):
+            turno = agent_mod.run_turn(self.contact, "Hola")
+        agent_mod.discard_turn(
+            self.contact, turno.message_ids, turno.previous, turno.after, turno.corte
+        )
+        self.assertTrue(
+            self._pide_presentarse(agent_mod.run_turn(self.contact, "Hola, un granizado"))
+        )
+
+    def test_la_presentacion_lleva_el_nombre_si_lo_hay(self):
+        self.contact.customer_name = "Ana  María"
+        self.assertIn("«Ana María»", agent_mod.presentacion(self.contact))
+        self.contact.customer_name = self.contact.profile_name = ""
+        self.assertIn("No sabemos su nombre", agent_mod.presentacion(self.contact))
+
     def test_un_cliente_nuevo_no_tiene_nada_que_separar(self):
         self.contact.last_message_at = None
         self.assertEqual(agent_mod._corte_de_sesion(self.contact), "")

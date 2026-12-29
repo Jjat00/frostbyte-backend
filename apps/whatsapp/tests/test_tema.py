@@ -71,14 +71,15 @@ class TurnoAjenoTests(TestCase):
     def test_lo_ajeno_no_llega_al_agente_y_queda_en_el_hilo(self):
         with patch.object(tema, "es_ajeno", return_value=True):
             turno = agent_mod.run_turn(self.contact, TAREA)
-        self.assertEqual(turno.replies, (tema.RESPUESTA,))
+        presentado = f"Hola, soy Frosty, la IA de Frostbyte. {tema.RESPUESTA}"
+        self.assertEqual(turno.replies, (presentado,))
         self.assertFalse(turno.mutated)
-        self.assertEqual(self._hilo()[-2:], [TAREA, tema.RESPUESTA])
+        self.assertEqual(self._hilo()[-2:], [TAREA, presentado])
         # Y el siguiente mensaje se atiende normal, sobre el mismo hilo
         with patch.object(tema, "es_ajeno", return_value=False) as lee:
             turno = agent_mod.run_turn(self.contact, "un granizado")
         self.assertEqual(turno.replies, ("habla el agente",))
-        self.assertEqual(lee.call_args.args, ("un granizado", tema.RESPUESTA))
+        self.assertEqual(lee.call_args.args, ("un granizado", presentado))
         self.assertIn(TAREA, self._hilo())
 
     def test_un_turno_ajeno_se_puede_descartar(self):
