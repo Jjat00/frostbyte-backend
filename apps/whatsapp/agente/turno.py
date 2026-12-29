@@ -638,7 +638,7 @@ def nota_del_turno(contact=None, turn=None, rol=None, config=None):
 
 from functools import partial
 
-from langchain.agents.middleware import SummarizationMiddleware
+from langchain.agents.middleware import AgentMiddleware, SummarizationMiddleware
 from langchain_core.messages.utils import count_tokens_approximately
 
 SUMMARY_PROMPT = """Eres el que le toma nota a quien atiende un WhatsApp de pedidos \
@@ -829,25 +829,28 @@ class RechazoDelModelo(Exception):
 STOP_SIN_RESPUESTA = ("refusal", "schema_enforcement_failed")
 
 
-def _rechazo_es_error():
+class _RechazoEsError(AgentMiddleware):
     """Convierte la negativa de Claude en un error para que salte el respaldo.
 
     Una negativa llega como respuesta normal con stop_reason "refusal" y sin
     texto; ModelFallbackMiddleware solo reacciona a excepciones, así que sin
-    esto el cliente se quedaría sin contestación.
+    esto el cliente se quedaría sin contestación. Lleva las dos versiones
+    porque producción corre en síncrono y LangGraph Studio en asíncrono.
     """
-    from langchain.agents.middleware import wrap_model_call
 
-    @wrap_model_call
-    def rechazo_es_error(request, handler):
-        response = handler(request)
+    @staticmethod
+    def _revisar(request, response):
         for message in getattr(response, "result", None) or []:
             meta = getattr(message, "response_metadata", None) or {}
             if meta.get("stop_reason") in STOP_SIN_RESPUESTA:
                 raise RechazoDelModelo(request.model)
         return response
 
-    return rechazo_es_error
+    def wrap_model_call(self, request, handler):
+        return self._revisar(request, handler(request))
+
+    async def awrap_model_call(self, request, handler):
+        return self._revisar(request, await handler(request))
 
 
 def _cortar_tras_el_paso(turn):
@@ -903,7 +906,7 @@ def _build_agent(contact, turn=None, rol=None):
         from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 
         middleware += [
-            _rechazo_es_error(),
+            _RechazoEsError(),
             # El prompt y las tools no cambian dentro del turno: se cachean.
             # Con un respaldo de OpenAI la marca se ignora.
             AnthropicPromptCachingMiddleware(ttl="5m", unsupported_model_behavior="ignore"),

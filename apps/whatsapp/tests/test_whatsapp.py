@@ -2069,7 +2069,7 @@ class ClaudeConRespaldoDeTerraTests(SimpleTestCase):
         return create_agent(
             model=principal,
             tools=[],
-            middleware=[ModelFallbackMiddleware(respaldo), agent_mod._rechazo_es_error()],
+            middleware=[ModelFallbackMiddleware(respaldo), agent_mod._RechazoEsError()],
         )
 
     def test_una_negativa_de_claude_la_responde_el_respaldo(self):
