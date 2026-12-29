@@ -17,3 +17,6 @@ ai_generations/
 .polla_sync_paused
 # Revisiones de Codex, nunca en el repo
 .revisiones/
+
+# Estado local de LangGraph Studio (langgraph dev)
+.langgraph_api/
