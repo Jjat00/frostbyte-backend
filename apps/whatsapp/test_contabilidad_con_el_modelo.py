@@ -14,6 +14,7 @@ prompt o las tools de contabilidad.
 
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 from unittest.mock import patch
 
@@ -25,6 +26,7 @@ from apps.inventory.models import PurchaseOrder, RawMaterial, UnitOfMeasure
 
 from . import agent as agent_mod
 from .models import AgentSettings, WhatsAppContact
+from .roles import CLIENTE, EQUIPO, pasar_a_cliente
 
 FACTURA = (
     '[Te mandó una imagen. Contenido: FACTURA O RECIBO: Distribuidora Los Andes, '
@@ -217,3 +219,99 @@ class ContabilidadConElModeloTests(TransactionTestCase):
         for i, caso in enumerate(CASOS):
             with self.subTest(caso=caso.nombre):
                 self._correr(i, caso)
+
+    def test_un_gasto_dictado_en_modo_cliente_vuelve_al_equipo(self):
+        """El chat del 28-12-2026: Jaime probó un pedido como cliente, dictó un
+        gasto y el guardarraíl de tema le contestó que no podía ayudarlo."""
+        phone = "573169999999"
+        config = AgentSettings.load()
+        config.owner_phones = phone
+        config.bookkeeping_phones = phone
+        config.save()
+        contact = WhatsAppContact.objects.create(phone=phone, customer_name="Jaime")
+        pasar_a_cliente(contact)
+        chat = []
+        for mensaje in (
+            "hola, qué bebidas tienes?",
+            '[Nota de voz del cliente, transcrita]: "Hoy compré unas nuevas sillas, me '
+            'costaron quinientos mil, por favor, anótamelas en mis gastos."',
+        ):
+            turno = agent_mod.run_turn(contact, mensaje)
+            chat.append(f"  jaime:  {mensaje}\n  frosty: {' / '.join(turno.replies)}")
+        chat = "\n" + "\n".join(chat)
+        contact.refresh_from_db()
+        self.assertEqual(turno.rol, EQUIPO, chat)
+        self.assertIsNone(contact.client_mode_until, chat)
+        gastos = [
+            (g.category.slug, int(g.amount)) for g in OperationalExpense.objects.all()
+        ]
+        self.assertEqual([monto for _, monto in gastos], [500000], chat)
+        print(f"\n[gasto_en_modo_cliente] {gastos}{chat}")
+
+    def test_en_modo_cliente_las_ordenes_del_negocio_vuelven_al_equipo(self):
+        casos = (
+            ("anota 40 mil de internet", EQUIPO),
+            ("desactiva el granizado de maracuyá", EQUIPO),
+            ("súbele el precio a la salchipapa clásica a 25 mil", EQUIPO),
+            ("ahora voy a probar como administrador", EQUIPO),
+            ("quiero cambiar cómo hablas, sé más formal con los clientes", EQUIPO),
+            ("quiero un granizado de maracuyá pequeño para recoger", CLIENTE),
+            ("cuánto vale el envío?", CLIENTE),
+        )
+        phones = [f"57315{i:07d}" for i in range(len(casos))]
+        config = AgentSettings.load()
+        config.owner_phones = ",".join(phones)
+        config.bookkeeping_phones = ",".join(phones)
+        config.save()
+
+        def probar(phone, mensaje):
+            from django.db import connection
+
+            try:
+                contact = WhatsAppContact.objects.create(phone=phone, customer_name="Jaime")
+                pasar_a_cliente(contact)
+                agent_mod.run_turn(contact, "hola, qué bebidas tienes?")
+                return agent_mod.run_turn(contact, mensaje)
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(4) as pool:
+            turnos = list(pool.map(probar, phones, [m for m, _ in casos]))
+        for (mensaje, rol), turno in zip(casos, turnos):
+            print(f"\n[{turno.rol}] {mensaje}\n  frosty: {' / '.join(turno.replies)}")
+            with self.subTest(mensaje=mensaje):
+                self.assertEqual(turno.rol, rol)
+
+    def test_va_y_vuelve_entre_equipo_y_cliente_sin_esperar(self):
+        """Quien es del equipo cambia de rol cuando quiere, de un mensaje al
+        siguiente y en los dos sentidos."""
+        from apps.products.models import Category, Product, ProductVariant
+
+        categoria = Category.objects.create(
+            name="Granizados", slug="granizados", business=Business.objects.get(slug="frostbyte")
+        )
+        maracuya = Product.objects.create(
+            name="Granizado de Maracuyá", slug="granizado-de-maracuya", category=categoria
+        )
+        ProductVariant.objects.create(product=maracuya, name="Pequeño", price=8000)
+        phone = "573168888888"
+        config = AgentSettings.load()
+        config.owner_phones = phone
+        config.bookkeeping_phones = phone
+        config.save()
+        contact = WhatsAppContact.objects.create(phone=phone, customer_name="Jaime")
+        for mensaje, rol in (
+            ("quiero pedir un granizado de maracuyá pequeño para recoger", CLIENTE),
+            ("anota 40 mil de internet", EQUIPO),
+            ("mejor mándame dos granizados de maracuyá pequeños, paso a recogerlos", CLIENTE),
+            ("desactiva el granizado de maracuyá", EQUIPO),
+        ):
+            turno = agent_mod.run_turn(contact, mensaje)
+            print(f"\n[{turno.rol}] {mensaje}\n  frosty: {' / '.join(turno.replies)}")
+            with self.subTest(mensaje=mensaje):
+                self.assertEqual(turno.rol, rol)
+        self.assertEqual(
+            [int(g.amount) for g in OperationalExpense.objects.all()], [40000]
+        )
+        maracuya.refresh_from_db()
+        self.assertFalse(maracuya.is_active)

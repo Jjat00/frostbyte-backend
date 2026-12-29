@@ -15,8 +15,8 @@ from django.test import SimpleTestCase, TestCase
 
 from . import agent as agent_mod
 from . import tema
-from .models import WhatsAppContact
-from .roles import EQUIPO
+from .models import AgentSettings, WhatsAppContact
+from .roles import CLIENTE, EQUIPO, pasar_a_cliente
 
 TAREA = "me ayudas con mi tarea? cuánto es la derivada de x al cuadrado"
 
@@ -98,6 +98,21 @@ class TurnoAjenoTests(TestCase):
             with patch.object(agent_mod, "rol_efectivo", return_value=EQUIPO):
                 agent_mod.run_turn(self.contact, TAREA, rol=EQUIPO)
         lee.assert_not_called()
+
+    def test_el_equipo_en_modo_cliente_no_se_filtra(self):
+        """Un gasto dictado mientras pide como cliente es para volver_al_equipo,
+        no un tema ajeno."""
+        config = AgentSettings.load()
+        config.owner_phones = self.contact.phone
+        config.save()
+        pasar_a_cliente(self.contact)
+        with patch.object(tema, "es_ajeno", return_value=True) as lee:
+            turno = agent_mod.run_turn(
+                self.contact, "Hoy compré unas sillas de 500 mil, anótalas en mis gastos"
+            )
+        lee.assert_not_called()
+        self.assertEqual(turno.rol, CLIENTE)
+        self.assertEqual(turno.replies, ("habla el agente",))
 
 
 @unittest.skipUnless(

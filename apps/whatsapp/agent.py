@@ -1192,7 +1192,8 @@ def run_turn(
 
     `filtrar_tema`: pasar antes por el guardarraíl de tema (tema.py). Se apaga
     cuando el texto no lo escribió un cliente sino el sistema. Al equipo no se
-    le aplica, tampoco cuando su mensaje pasa a Frosty Clientes.
+    le aplica, tampoco mientras pide como cliente: ahí el filtro taparía
+    volver_al_equipo.
     """
     # El contacto pudo cargarse antes del lock: el modo se lee fresco
     contact.refresh_from_db(fields=["client_mode_until"])
@@ -1382,6 +1383,9 @@ def _un_turno(contact, user_text, rol, turn_ctx):
     if (
         rol == CLIENTE
         and turn_ctx.filtrar_tema
+        # Alguien del equipo en modo cliente puede pedir algo del negocio
+        # ("anótame un gasto"): eso es volver_al_equipo, y lo decide el agente
+        and not es_del_equipo(contact)
         and tema.es_ajeno(user_text, _lo_ultimo_que_dijimos(previous))
     ):
         # Ni agente ni tools: la respuesta es fija. Queda en el hilo para que

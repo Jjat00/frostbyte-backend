@@ -181,7 +181,8 @@ con `WHATSAPP_SUMMARY_MODEL` antes de llamar al agente; si todo lo que pide es
 ajeno, sale una respuesta fija y el agente no corre. La segunda es la regla 3
 del prompt, para lo que se cuele y para los mensajes que mezclan una tarea con
 un pedido. Ante la duda, o si el modelo no contesta en 4 segundos, el mensaje
-pasa. Al equipo no se le aplica.
+pasa. Al equipo no se le aplica, tampoco mientras pide como cliente: si dicta
+un gasto en ese modo, el agente tiene que verlo para usar `volver_al_equipo`.
 
 ## Variables de entorno
 
