@@ -243,7 +243,7 @@ class LlamadosTests(TestCase):
         self.assertFalse(client.get(f"{URL}team/").json()["on_duty"])
 
     @patch("apps.sanidad.recordatorios.al_cerrar")
-    @patch("apps.whatsapp.resumenes.enviar_cierre")
+    @patch("apps.whatsapp.avisos.resumenes.enviar_cierre")
     def test_cerrar_el_local_termina_los_turnos(self, *_):
         self._call()
         response = self._as(self.laura).patch(

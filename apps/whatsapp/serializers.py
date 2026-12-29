@@ -12,8 +12,8 @@ from rest_framework import serializers
 
 from django.utils import timezone
 
-from .kapso import is_bsuid
-from .models import AgentSettings, AgentTone, ChatMessage, Sticker, WhatsAppContact
+from apps.whatsapp.canal.kapso import is_bsuid
+from apps.whatsapp.models import AgentSettings, AgentTone, ChatMessage, Sticker, WhatsAppContact
 
 
 class AgentToneSerializer(serializers.ModelSerializer):

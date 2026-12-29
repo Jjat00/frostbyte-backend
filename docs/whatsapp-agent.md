@@ -15,7 +15,7 @@ Cliente WhatsApp
       │                ThreadPoolExecutor (worker.py, lock por teléfono)
       │                        │
       │                        ▼
-      └──API mensajes──  Agente LangChain/LangGraph (agent.py)
+      └──API mensajes──  Agente LangChain/LangGraph (turno.py)
                                │   modelo: claude-sonnet-5-6 (WHATSAPP_AGENT_MODEL),
                                │   respaldo gpt-5.6-terra (…_FALLBACK_MODEL), esfuerzo high
                                │   memoria: PostgresSaver, thread por contacto+día
@@ -245,7 +245,7 @@ Sin exponer el server, se puede conversar con el agente directamente:
 source .venv/bin/activate
 python manage.py shell -c "
 from apps.whatsapp.models import WhatsAppContact
-from apps.whatsapp.agent import run_agent
+from apps.whatsapp.agente.turno import run_agent
 c, _ = WhatsAppContact.objects.get_or_create(phone='573001112233')
 print(run_agent(c, 'Hola, ¿qué tienen de menú?'))
 "
@@ -286,7 +286,7 @@ Para probar el webhook con Kapso real en local se necesita un túnel
   de repetir la misma instrucción (chat real del 24/07).
 - Si la descarga o el modelo fallan, el agente recibe un texto de respaldo y
   pide el contenido por escrito. Videos, documentos y stickers no se procesan.
-- Todo el procesado ocurre en `apps/whatsapp/media.py` + `worker.py`, con el
+- Todo el procesado ocurre en `apps/whatsapp/canal/media.py` + `worker.py`, con el
   indicador "escribiendo…" ya activo.
 
 ## Personalidad y módulo de configuración
@@ -389,7 +389,7 @@ mensajes, y remata con el sticker; el agente mandaba siempre uno solo y con el
 sticker por delante. `worker._deliver` entrega el turno en ese orden:
 
 1. **El texto**, en uno o dos mensajes. El modelo los separa con una línea que
-   tenga solo `---` y `agent._split_messages` la parte. El tope de dos vive en
+   tenga solo `---` y `turno._split_messages` la parte. El tope de dos vive en
    el código (`MAX_REPLIES`): en el prompt sería una sugerencia, y lo que pase
    de ahí se pega al último mensaje en vez de empapelar el chat.
 2. **El sticker**, si eligió uno. `enviar_sticker` ya no lo manda: lo apunta en
@@ -530,7 +530,7 @@ anotar gastos toca dinero y puede dársele a alguien del equipo sin darle el mod
 - `BookkeepingEntry` es la bitácora del chat: `ultimos_anotados` y `anular_anotado` (7 días,
   solo lo de ese mismo número; la compra anulada devuelve el stock).
 - Chats reales contra el modelo: `PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test
-  apps.whatsapp.test_contabilidad_con_el_modelo`.
+  apps.whatsapp.tests.test_contabilidad_con_el_modelo`.
 
 ## La carta por chat
 
@@ -559,7 +559,7 @@ hay. Cotizar y pedir exigen producto, tamaño, categoría y negocio activos (`to
   el tamaño solo si nadie lo tocó ni lo vendió.
 - Borrar, mover de categoría, opciones y costeo siguen solo en el panel.
 - Chats reales contra el modelo: `PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test
-  apps.whatsapp.test_catalogo_con_el_modelo`.
+  apps.whatsapp.tests.test_catalogo_con_el_modelo`.
 
 ## Límites conocidos (v1)
 

@@ -59,7 +59,7 @@ def classify_batch(artist_names, model=None):
         artistas="\n".join(f"- {name}" for name in artist_names),
     )
 
-    from apps.whatsapp.llm import completion_params
+    from apps.whatsapp.agente.llm import completion_params
 
     response = _client().chat.completions.create(
         model=model,

@@ -92,7 +92,7 @@ def _enviar(config, aviso):
     Cada número que confirma se guarda antes de pasar al siguiente: si el
     proceso muere a medias, el reintento no le vuelve a escribir.
     """
-    from apps.whatsapp import kapso
+    from apps.whatsapp.canal import kapso
 
     ids = settings.KAPSO_PHONE_NUMBER_IDS
     entregados = {n for n in aviso.entregados.split(",") if n}

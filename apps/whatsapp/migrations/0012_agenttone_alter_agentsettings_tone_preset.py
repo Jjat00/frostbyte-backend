@@ -2,7 +2,7 @@
 
 from django.db import migrations, models
 
-from apps.whatsapp.tones import SEED_TONES
+from apps.whatsapp.agente.voz.tones import SEED_TONES
 
 
 def sembrar_tonos(apps, schema_editor):

@@ -36,9 +36,9 @@ class WhatsappConfig(AppConfig):
     verbose_name = "WhatsApp"
 
     def ready(self):
-        from . import signals  # noqa: F401
+        from apps.whatsapp import signals  # noqa: F401
 
         if _should_start_watchdog():
-            from .watchdog import start
+            from apps.whatsapp.canal.watchdog import start
 
             start()

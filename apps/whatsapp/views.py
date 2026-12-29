@@ -13,8 +13,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Sticker, WebhookEvent
-from .worker import enqueue_event
+from apps.whatsapp.models import Sticker, WebhookEvent
+from apps.whatsapp.canal.worker import enqueue_event
 
 logger = logging.getLogger(__name__)
 

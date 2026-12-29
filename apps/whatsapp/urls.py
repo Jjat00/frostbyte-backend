@@ -1,8 +1,8 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from .api import AgentSettingsView, AgentToneViewSet, ConversationViewSet, StickerViewSet
-from .views import KapsoWebhookView, sticker_file
+from apps.whatsapp.api import AgentSettingsView, AgentToneViewSet, ConversationViewSet, StickerViewSet
+from apps.whatsapp.views import KapsoWebhookView, sticker_file
 
 router = DefaultRouter()
 router.register(r"stickers", StickerViewSet, basename="whatsapp-sticker-admin")

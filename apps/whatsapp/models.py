@@ -5,8 +5,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.utils.text import slugify
 
-from . import banned
-from .tones import DEFAULT_TONE, SEED_TONES, seed_persona, seed_tone
+from apps.whatsapp.agente.voz import banned
+from apps.whatsapp.agente.voz.tones import DEFAULT_TONE, SEED_TONES, seed_persona, seed_tone
 
 # Cuántos stickers recuerda cada contacto. Solo hacen falta los del día, y un
 # día no da para más de un puñado.
@@ -756,7 +756,7 @@ def _numbers(value):
 
 def _same_number(phone, numbers):
     """True si `phone` es uno de `numbers` comparando los últimos 10 dígitos."""
-    from . import kapso
+    from apps.whatsapp.canal import kapso
 
     digits = re.sub(r"\D", "", str(phone or ""))
     if not digits or len(digits) < 10 or kapso.is_bsuid(phone):

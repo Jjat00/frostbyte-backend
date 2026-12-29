@@ -3,7 +3,7 @@
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from apps.whatsapp import watchdog
+from apps.whatsapp.canal import watchdog
 
 
 class Command(BaseCommand):

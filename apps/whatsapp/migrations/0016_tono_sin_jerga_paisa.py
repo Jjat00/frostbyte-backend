@@ -23,7 +23,7 @@ VIEJA_PERSONA = (
 
 
 def quitar_la_jerga_paisa(apps, schema_editor):
-    from apps.whatsapp.tones import seed_tone
+    from apps.whatsapp.agente.voz.tones import seed_tone
 
     nuevo = seed_tone("parcero")
     AgentTone = apps.get_model("whatsapp", "AgentTone")

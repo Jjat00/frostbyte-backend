@@ -22,7 +22,7 @@ from django.dispatch import receiver
 
 from apps.orders.models import Order
 
-from . import banned
+from apps.whatsapp.agente.voz import banned
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ def _proof_received(order):
     automático de salida le pidió el comprobante otra vez, como si nadie
     estuviera mirando.
     """
-    from .models import ChatMessage
+    from apps.whatsapp.models import ChatMessage
 
     contact, _ = _destination(order.customer_phone, order)
     phone = contact.phone if contact else order.customer_phone
@@ -106,7 +106,7 @@ def _destination(phone, order=None):
     vínculo con el chat desde el que se hizo el pedido. Dos contactos pueden
     haber dado el mismo celular y el aviso no puede llegarle al que no lo pidió.
     """
-    from .models import WhatsAppContact
+    from apps.whatsapp.models import WhatsAppContact
 
     if order is not None and order.pk:
         contact = order.whatsapp_contacts.order_by("pk").first()
@@ -164,7 +164,7 @@ def message_for(order):
     else:
         payment_line = "Si todavía no has pagado, mándanos el comprobante."
 
-    from .models import AgentSettings
+    from apps.whatsapp.models import AgentSettings
 
     where = f" al piso {order.table_floor}" if order.table_floor else ""
     message = template.format(
@@ -253,7 +253,7 @@ def _notify_status_change(sender, instance, created, **kwargs):
         from django.conf import settings
         from django.db import close_old_connections
 
-        from . import kapso
+        from apps.whatsapp.canal import kapso
 
         espera = settings.WHATSAPP_STATUS_NOTICE_DELAY_SECONDS
         if espera > 0:

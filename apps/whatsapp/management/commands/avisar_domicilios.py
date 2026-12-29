@@ -9,7 +9,7 @@ contestando ahora mismo.
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from apps.whatsapp import domicilios
+from apps.whatsapp.avisos import domicilios
 
 
 class Command(BaseCommand):

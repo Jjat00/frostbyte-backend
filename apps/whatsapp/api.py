@@ -22,15 +22,15 @@ from apps.accounts.permissions import IsAdminUser, IsStaffMember
 from apps.search import PlainSearchFilter
 from config.pagination import StandardResultsPagination
 
-from .models import AgentSettings, AgentTone, ChatMessage, Sticker, WhatsAppContact
-from .serializers import (
+from apps.whatsapp.models import AgentSettings, AgentTone, ChatMessage, Sticker, WhatsAppContact
+from apps.whatsapp.serializers import (
     AgentSettingsSerializer,
     AgentToneSerializer,
     ChatMessageSerializer,
     ConversationSerializer,
     StickerSerializer,
 )
-from .stickers import StickerError, from_upload, has_transparency
+from apps.whatsapp.canal.stickers import StickerError, from_upload, has_transparency
 
 # Un sticker sale de una imagen o de un video corto grabado en el celular; más
 # que esto es un archivo que se subió por error.
@@ -278,7 +278,7 @@ def _orders_of(contact, limit=5):
     a mano. Un BSUID no tiene dígitos que comparar: ahí cuentan los pedidos
     con su BSUID y los creados desde su chat.
     """
-    from .tools import _customer_orders
+    from apps.whatsapp.agente.clientes.tools import _customer_orders
 
     # El mismo criterio que usa el agente: el celular que dio un cliente con
     # número oculto no dice qué pedidos son suyos

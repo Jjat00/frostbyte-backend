@@ -123,8 +123,8 @@ class Atrasos(TestCase):
 
 
 @override_settings(SANIDAD_RECORDATORIOS_ENABLED=True, KAPSO_PHONE_NUMBER_IDS=["pn1"])
-@patch("apps.whatsapp.kapso.send_text", return_value={"ok": True})
-@patch("apps.whatsapp.kapso.send_template", return_value={"ok": True})
+@patch("apps.whatsapp.canal.kapso.send_text", return_value={"ok": True})
+@patch("apps.whatsapp.canal.kapso.send_template", return_value={"ok": True})
 class Recordatorios(TestCase):
     def setUp(self):
         config = AgentSettings.load()

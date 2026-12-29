@@ -254,7 +254,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                         changed_by=request.user,
                     )
                     # Al cerrar, el resumen del día le llega al dueño por WhatsApp.
-                    from apps.whatsapp.resumenes import enviar_cierre
+                    from apps.whatsapp.avisos.resumenes import enviar_cierre
 
                     transaction.on_commit(lambda: enviar_cierre(evento))
                     # Y a la barra, lo que falte anotar de Sanidad antes de irse

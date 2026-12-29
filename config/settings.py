@@ -475,7 +475,7 @@ WHATSAPP_BATCH_WAIT_SECONDS = float(os.getenv('WHATSAPP_BATCH_WAIT_SECONDS', '10
 WHATSAPP_BATCH_MAX_WAIT_SECONDS = float(
     os.getenv('WHATSAPP_BATCH_MAX_WAIT_SECONDS', '40')
 )
-# Resúmenes de ventas al dueño (apps/whatsapp/resumenes.py): al cerrar el
+# Resúmenes de ventas al dueño (apps/whatsapp/avisos/resumenes.py): al cerrar el
 # local (la semana al cerrar el domingo, el mes al cerrar el último día; si no se
 # cierra, el vigía los manda a las 8 a. m.). Salen como plantillas de Meta
 # (con respaldo en texto libre). Apagado por defecto: en local el .env tiene
@@ -489,9 +489,9 @@ WHATSAPP_REPORT_TEMPLATE_LANGUAGE = os.getenv('WHATSAPP_REPORT_TEMPLATE_LANGUAGE
 SANIDAD_RECORDATORIOS_ENABLED = os.getenv('SANIDAD_RECORDATORIOS_ENABLED', 'False').lower() == 'true'
 WHATSAPP_SANIDAD_TEMPLATE = os.getenv('WHATSAPP_SANIDAD_TEMPLATE', 'recordatorio_sanidad')
 # Plantilla de una variable con la que sale un aviso al dueño que Meta rechazó
-# por la ventana de 24 h cerrada (apps/whatsapp/rechazos.py).
+# por la ventana de 24 h cerrada (apps/whatsapp/canal/rechazos.py).
 WHATSAPP_OWNER_ALERT_TEMPLATE = os.getenv('WHATSAPP_OWNER_ALERT_TEMPLATE', 'aviso_dueno')
-# Vigía de clientes sin respuesta (apps/whatsapp/watchdog.py). Barre cada
+# Vigía de clientes sin respuesta (apps/whatsapp/canal/watchdog.py). Barre cada
 # minuto buscando a quien escribió y sigue esperando, y deja que el agente
 # retome la conversación. La espera mínima tiene que ser mayor que el
 # agrupado de arriba o se metería encima de un turno que va a correr igual; la
@@ -502,7 +502,7 @@ WHATSAPP_RESCUE_WINDOW_MINUTES = int(os.getenv('WHATSAPP_RESCUE_WINDOW_MINUTES',
 WHATSAPP_RESCUE_INTERVAL_SECONDS = int(
     os.getenv('WHATSAPP_RESCUE_INTERVAL_SECONDS', '60')
 )
-# Aviso a quien se quedó sin domicilio (apps/whatsapp/domicilios.py). El mismo
+# Aviso a quien se quedó sin domicilio (apps/whatsapp/avisos/domicilios.py). El mismo
 # barrido mira si los domicilios volvieron a prenderse y, si alguien escribió
 # mientras estaban apagados, deja que el agente le cuente que ya hay servicio.
 # La ventana se mide desde que ese cliente escribió y NO puede pasar de 24

@@ -5,7 +5,7 @@ from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
-from .models import (
+from apps.whatsapp.models import (
     AgentSettings,
     AgentTone,
     BookkeepingEntry,
@@ -16,7 +16,7 @@ from .models import (
     WebhookEvent,
     WhatsAppContact,
 )
-from .stickers import StickerError, has_transparency, normalize
+from apps.whatsapp.canal.stickers import StickerError, has_transparency, normalize
 from apps.search import PlainSearchAdminMixin
 
 
@@ -60,7 +60,7 @@ class WhatsAppContactAdmin(PlainSearchAdminMixin, admin.ModelAdmin):
         """
         from apps.orders.models import Order
 
-        from .tools import normalize_phone
+        from apps.whatsapp.agente.clientes.tools import normalize_phone
 
         digits = normalize_phone(obj.phone)[-10:]
         if not digits:
