@@ -1,6 +1,6 @@
 ---
 name: frostbyte
-description: Lee y edita Frostbyte (bar Frostbyte y Frostbyte Food) con el CLI `frostbyte`: carta e imágenes de productos, crear y editar productos y variantes, ventas, productos más vendidos, finanzas del mes, pedidos y estado del local. Úsala cuando haya que consultar o cambiar algo de la carta o los números de Frostbyte, aunque no se nombre el CLI.
+description: Lee y edita Frostbyte (el establecimiento de bebidas frías Frostbyte y Frostbyte Food) con el CLI `frostbyte`: carta e imágenes de productos, crear y editar productos y variantes, ventas, productos más vendidos, finanzas del mes, pedidos y estado del local. Úsala cuando haya que consultar o cambiar algo de la carta o los números de Frostbyte, aunque no se nombre el CLI.
 ---
 
 # frostbyte CLI
