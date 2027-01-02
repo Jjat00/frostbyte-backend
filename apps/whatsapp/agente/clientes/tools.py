@@ -145,7 +145,11 @@ _ALIAS = {
 # Lo que tiene alcohol vive en muchas categorías y casi nada lo dice en el
 # nombre: quien escribe "¿qué tienen con alcohol?" también pregunta por los
 # cócteles, las micheladas, las cervezas, los shots, los vinos y Los Cuates.
-_CON_ALCOHOL = ("coctel", "michelada", "cerveza", "shot", "vino", "cuate")
+# Los licores van porque una descripción dice "con ron", no "con alcohol".
+_LICORES = (
+    "aguardiente", "ron", "vodka", "tequila", "ginebra", "whisky", "licor", "chapil", "brandy",
+)
+_CON_ALCOHOL = ("coctel", "michelada", "cerveza", "shot", "vino", "cuate", *_LICORES)
 for _palabra in ("alcohol", "alcoholico", "alcoholica", "licor", "trago", "guaro"):
     _ALIAS[_palabra] = _CON_ALCOHOL
 
@@ -892,7 +896,7 @@ def build_tools(contact, turn=None, rol=None):
                 por_descripcion = any(
                     not any(_words_match(w, t) for t in nombre)
                     and any(_words_match(w, t) for t in _tokens_afirmados(product.description))
-                    for w in propias
+                    for w in propias | (words & set(_LICORES))
                 )
                 if por_descripcion:
                     extra += f" — {product.description.strip()[:120]}"
@@ -2021,6 +2025,7 @@ def build_tools(contact, turn=None, rol=None):
     if config.is_owner(contact.phone):
         # La carta: estados, precios, nombres, fotos y productos nuevos
         # Y todo lo demás del panel, por la misma API que usa la web
+        from apps.whatsapp.agente.equipo.datos import build_data_tools
         from apps.whatsapp.agente.equipo.panel import build_admin_tools
         from apps.whatsapp.agente.equipo.catalogo import build_catalog_tools
 
@@ -2033,6 +2038,7 @@ def build_tools(contact, turn=None, rol=None):
                 ajustar_tono,
                 *build_catalog_tools(contact),
                 *build_admin_tools(contact, turn),
+                *build_data_tools(turn),
             ],
             contact,
             es_dueno,

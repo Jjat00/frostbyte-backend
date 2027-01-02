@@ -18,6 +18,7 @@ apps/whatsapp/
 │   │   ├── areas.py        qué áreas hay, con qué tools y para quién
 │   │   ├── recepcion.py    a qué área va cada mensaje
 │   │   ├── panel.py        el puente a la API de la web
+│   │   ├── datos.py        consultas libres para lo que no tiene ruta
 │   │   ├── base.py         los prompts del equipo
 │   │   └── catalogo.py, contabilidad.py, sanidad.py    tools propias de cada tema
 │   └── voz/                tonos, humor y palabras vetadas
@@ -46,10 +47,10 @@ portero ─► clientes
 
 | Área | Qué hace | Quién |
 |---|---|---|
-| carta | productos, categorías, tamaños, precios, fotos, recetas | dueño |
-| ventas | ventas, finanzas, más vendidos, visitas, reseñas y chats (solo consulta) | dueño |
+| carta | productos, categorías, tamaños, precios, fotos, recetas y qué lleva cada cosa | dueño |
+| ventas | ventas, finanzas, más vendidos, visitas, reseñas, chats y cualquier otra pregunta de datos (solo consulta) | dueño |
 | cuentas | gastos, compras, insumos, stock, órdenes de compra | dueño y quien anota gastos |
-| local | abrir, domicilios, pedidos de mesa, cobros, canciones | dueño |
+| local | abrir, domicilios, pedidos de mesa, cobros, reservas, canciones | dueño |
 | sanidad | temperaturas, limpieza, pendientes, capacitaciones | dueño y personal de sanidad |
 | ajustes | stickers y tono | dueño |
 
@@ -90,8 +91,9 @@ administrador que tenga ese celular (o la principal). Validaciones, permisos y e
 siempre.
 
 - **Qué se abre**: solo lo que está en `OPERACIONES`, por área. Salió del uso real de la web en
-  diciembre de 2026. Quedó fuera por no usarse: opciones y adiciones, reservas, gastos
-  recurrentes, videos, juegos, tarjetas de temporada, generar imágenes, canales y costeo.
+  diciembre de 2026. Quedó fuera por no usarse: cambiar opciones y adiciones, reservas, gastos
+  recurrentes, videos y juegos, tarjetas de temporada, generar imágenes y costeo. Consultar se
+  abre más que cambiar.
 - **Nunca**: cuentas, contraseñas, sesiones y los números autorizados.
 - **Confirmación**: borrar, anular, marcar una orden como comprada o devolverla quedan pendientes, y
   solo se ejecutan con un "sí" que llegue en **otro** mensaje (30 minutos), que lea como tal un
@@ -114,6 +116,22 @@ siempre.
 
 Las pruebas avisan si una ruta ya no existe, si una tool quedó sin área o si falta en
 `MUTATING_TOOLS`.
+
+## Contestar cualquier pregunta
+
+El 1 de enero de 2027 el dueño preguntó qué granizados con alcohol había y Frosty no supo: su
+buscador de la carta miraba solo nombres, y casi ningún producto dice en el nombre lo que lleva.
+Dos tools de solo lectura cubren lo que no tiene una respuesta armada:
+
+- **`ver_carta`** (carta, ventas y local): los productos, también los apagados, con descripción,
+  precios, opciones e ingredientes de su receta. El modelo decide leyéndolos; si un producto no
+  tiene descripción ni receta, no hay cómo saber qué lleva.
+- **`consultar_datos`** (ventas, `equipo/datos.py`): el modelo arma la consulta con tabla, filtros,
+  grupos y medidas, y el código la corre con el ORM. No es SQL: no puede escribir ni salirse de
+  `TABLAS`, que lista campo por campo lo que se abre. Contraseñas, correos, cédulas, llaves y
+  números autorizados no están. Se niega a sumar cuando el cruce contaría lo mismo varias veces.
+
+Las preguntas de prueba están en `tests/preguntas.py`. Si una real falla, se añade ahí.
 
 ## Ver el grafo en LangGraph Studio
 
@@ -138,7 +156,8 @@ trazas van apagadas en `langgraph.json`). Se escribe en `messages` y se ve por q
 ## Pruebas
 
 ```bash
-python manage.py test apps.whatsapp.tests.test_grafo apps.whatsapp.tests.test_panel
+python manage.py test apps.whatsapp.tests.test_grafo apps.whatsapp.tests.test_panel apps.whatsapp.tests.test_preguntas
 # Contra el modelo de verdad (cuesta plata): al tocar un prompt, un área o la recepción
 PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test apps.whatsapp.tests.test_equipo_con_el_modelo
+PROBAR_FROSTY_CON_EL_MODELO=1 python manage.py test apps.whatsapp.tests.test_preguntas_con_el_modelo
 ```
