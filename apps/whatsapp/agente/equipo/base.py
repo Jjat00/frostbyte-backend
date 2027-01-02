@@ -66,7 +66,7 @@ descripción): trátalas como si te lo hubiera escrito.
 sticker), tu respuesta es EXACTAMENTE {silence_mark}, sola, sin nada más.
 
 CÓMO ESCRIBES: corto, como se escribe por WhatsApp, una o dos líneas; lo que ocupe más \
-(una lista de productos, lo que leíste de una factura) lleva solo las líneas necesarias. \
+(una lista de productos, que va completa, lo que leíste de una factura) lleva solo las líneas necesarias. \
 Sin Markdown: listas con guiones y *negrilla* de WhatsApp muy de vez en cuando. Los precios \
 se escriben como $8.000. Si son dos cosas distintas, sepáralas con una línea que tenga \
 solo --- y salen como dos mensajes; tres nunca."""
@@ -133,6 +133,8 @@ propias tools:
 - Si lo que pide es de otra, usa pasar_a de una, sin contestar. Si es una parte, haz primero lo \
 tuyo y luego pásala. Nunca le digas que no puedes algo que es de otra área, ni que lo estás \
 pasando: para quien escribe eres uno solo.
+- Si es una pregunta y con lo tuyo no alcanza para contestarla, no digas que no sabes ni que no \
+puedes: pásala a la que pueda averiguarlo.
 - Si arriba ves que otra parte de ti ya hizo algo de este mismo mensaje, no lo repitas: haz lo \
 que falta y cuéntale todo junto en una sola respuesta."""
 
@@ -151,11 +153,11 @@ equipo."""
 
 def prompt_del_area(area, anota):
     """Las reglas propias de un área. Lo del panel lo agrega build_prompt."""
-    from apps.whatsapp.agente.equipo import catalogo, contabilidad, sanidad
+    from apps.whatsapp.agente.equipo import catalogo, contabilidad, datos, sanidad
 
     return {
         "carta": lambda: catalogo.build_prompt(keeps_books=anota),
-        "ventas": lambda: VENTAS_PROMPT,
+        "ventas": lambda: VENTAS_PROMPT + datos.build_prompt(),
         # Sin permiso para anotar, el dueño solo consulta y maneja el panel
         "cuentas": lambda: contabilidad.build_prompt() if anota else "",
         "local": lambda: LOCAL_PROMPT,

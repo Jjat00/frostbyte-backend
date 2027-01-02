@@ -13,9 +13,10 @@ propia vista, y las tools no le dejan salirse de ahí.
 La lista sale del uso REAL de la web en diciembre de 2026 (peticiones que
 guarda Railway y filas de la base), no de todo lo que la API permite: cada
 operación de más es una forma de que el modelo se equivoque. Quedaron fuera
-por no usarse: opciones y adiciones, reservas, gastos recurrentes, videos,
-juegos, tarjetas de temporada, generar imágenes, canales y costeo. Para abrir
-algo, se añade aquí una línea.
+por no usarse: cambiar opciones y adiciones, reservas, gastos recurrentes,
+videos y juegos, tarjetas de temporada, generar imágenes y costeo. Para abrir
+algo, se añade aquí una línea. Consultar sí se abre más: leer de más no daña
+nada, y lo que no tiene ruta lo contesta consultar_datos (datos.py).
 
 Lo que no decide el modelo:
 - Cuentas, contraseñas, sesiones y los números autorizados no se abren nunca:
@@ -82,6 +83,12 @@ OPERACIONES = {
         ("GET", "analytics/financial/monthly_trend/"): "",
         ("GET", "analytics/financial/expenses_breakdown/"): "",
         ("GET", "analytics/financial/totals/"): "",
+        ("GET", "analytics/channels/summary/"): "pedidos por canal: mesa, app, WhatsApp",
+        ("GET", "analytics/channels/monthly/"): "",
+        ("GET", "analytics/schedule/daily/"): "a qué hora se abrió y se cerró cada día",
+        ("GET", "pages/stats/"): "",
+        ("GET", "feedback/stats/"): "",
+        ("GET", "rooms/admin-stats/"): "uso de los juegos",
         ("GET", "tables/stats/"): "",
         ("GET", "social/stats/"): "",
         ("GET", "music-stats/"): "",
@@ -110,6 +117,10 @@ OPERACIONES = {
         ("DELETE", "inventory/purchase-orders/{pk}/"): "",
         ("GET", "expenses/"): "",
         ("GET", "expenses/stats/"): "",
+        ("GET", "expenses/by_day/"): "",
+        ("GET", "expenses/recurring/"): "gastos fijos",
+        ("GET", "expenses/recurring/due_soon/"): "",
+        ("GET", "inventory/recipes/"): "qué insumos gasta cada producto",
         ("GET", "expenses/pending/"): "",
         ("PATCH", "expenses/{pk}/"): "corregir un gasto anotado en la web",
         ("DELETE", "expenses/{pk}/"): "",
@@ -133,7 +144,11 @@ OPERACIONES = {
         ("DELETE", "order-items/{pk}/"): "",
         ("GET", "tables/"): "mesas con su id y su piso",
         ("GET", "song-requests/"): "canciones pedidas",
+        ("GET", "song-requests/now-playing/"): "qué está sonando",
+        ("GET", "song-requests/queue-status/"): "qué sigue",
         ("DELETE", "song-requests/{pk}/"): "",
+        ("GET", "reservations/admin/"): "reservas",
+        ("GET", "reservations/admin/day/"): "reservas y ocupación de un día",
     },
     "sanidad": {
         ("GET", "sanidad/resumen/"): "",
@@ -142,13 +157,16 @@ OPERACIONES = {
         ("GET", "sanidad/manipuladores/"): "",
         ("GET", "sanidad/capacitaciones/"): "",
         ("GET", "sanidad/mantenimientos/"): "",
+        ("GET", "sanidad/equipos/"): "neveras y sus rangos",
+        ("GET", "sanidad/tareas/"): "",
+        ("GET", "sanidad/documentos/"): "papeles del personal y cuándo vencen",
     },
 }
 
 # Texto escrito por gente de afuera. Si Frosty lo leyó en este mensaje,
 # cualquier cambio pide confirmación, lo haga el área que lo haga: un cliente
 # no puede colar una orden en su chat.
-DE_TERCEROS = ("whatsapp/conversations/", "feedback/")
+DE_TERCEROS = ("whatsapp/conversations/", "feedback/", "reservations/")
 
 # Además de todo DELETE y de todo status "cancelled"
 CONFIRMAR = {

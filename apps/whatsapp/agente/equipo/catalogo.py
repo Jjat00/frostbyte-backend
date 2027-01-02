@@ -77,7 +77,12 @@ PROMPT = """
 
 LA CARTA POR CHAT: él puede manejar la carta desde aquí. Es lo mismo que hacerlo en el \
 panel: lo que cambies se ve en la carta y en lo que tú vendes en ese instante.
-- Primero busca con buscar_en_carta y usa los ids que te devuelve (de producto, de \
+- PREGUNTAS ("qué granizados tienen alcohol", "qué hay sin lácteos", "lo más barato", "qué está \
+apagado"): ver_carta, con la categoría si es de una sola. Lee TODOS los productos que devuelve y \
+decide por la descripción y los ingredientes, no solo por el nombre: casi ninguno dice en el \
+nombre lo que lleva. Contesta con la lista completa de los que cumplen y su precio. Si de alguno \
+no se sabe (sin descripción ni receta), dilo aparte; nunca digas que no hay sin haberla leído.
+- Para cambiar algo, primero busca con buscar_en_carta y usa los ids que te devuelve (de producto, de \
 categoría o de tamaño). Si hay varios parecidos (dos limonadas, una en cada negocio) y no \
 sabes cuál es, pregunta cuál, listando las opciones.
 - Apagar o prender un producto (activar_producto), un tamaño (activar_tamano) o una \
@@ -272,6 +277,66 @@ def _subir_foto(data):
     return R2UploadService().upload(archivo)
 
 
+def _ingredientes(producto):
+    """Lo que lleva, según las recetas del equipo y las del inventario."""
+    nombres = [
+        i.name for receta in producto.recipe_books.all() if receta.is_active
+        for i in receta.ingredients.all()
+    ]
+    nombres += [r.raw_material.name for v in producto.variants.all() for r in v.recipe_items.all()]
+    return list({normalize_text(n): n.strip() for n in nombres}.values())
+
+
+def _carta_entera(categoria=""):
+    categorias = list(
+        Category.objects.select_related("business")
+        .prefetch_related(
+            "products__variants__recipe_items__raw_material",
+            "products__recipe_books__ingredients",
+            "products__modifier_links__group__options",
+        )
+        .order_by("business__display_order", "display_order", "name")
+    )
+    if (categoria or "").strip():
+        elegidas = _buscar(categorias, categoria.strip(), lambda c: c.name)
+        if not elegidas:
+            return (
+                f"No hay una categoría '{categoria}'. Son: "
+                f"{', '.join(c.name for c in categorias)}. Sin categoría devuelve todo."
+            )
+        categorias = elegidas
+    lineas = []
+    for cat in categorias:
+        productos = sorted(cat.products.all(), key=lambda p: (not p.is_active, p.name))
+        if not productos:
+            continue
+        apagada = "" if cat.is_active else " · CATEGORÍA APAGADA, no se vende nada de ella"
+        lineas.append(f"[{cat.name} · {cat.business.name}]{apagada}")
+        for producto in productos:
+            estado = "" if producto.is_active else " (APAGADO)"
+            if producto.is_coming_soon:
+                estado += " (próximamente)"
+            precios = "; ".join(
+                f"{v.name} {_cop(v.price)}{'' if v.is_active else ' (APAGADO)'}"
+                for v in sorted(producto.variants.all(), key=lambda v: v.price)
+            ) or "sin tamaños"
+            partes = [f"- {producto.name}{estado}: {precios}"]
+            descripcion = " ".join((producto.description or "").split())
+            partes.append(descripcion or "sin descripción")
+            ingredientes = _ingredientes(producto)
+            if ingredientes:
+                partes.append(f"lleva: {', '.join(ingredientes)}")
+            opciones = [
+                f"{enlace.group.name} ({', '.join(o.name for o in enlace.group.options.all() if o.is_active)})"
+                for enlace in producto.modifier_links.all()
+                if enlace.is_active and enlace.group.is_active
+            ]
+            if opciones:
+                partes.append(f"opciones: {'; '.join(opciones)}")
+            lineas.append(" · ".join(partes))
+    return "\n".join(lineas) or "La carta está vacía."
+
+
 class Tamano(BaseModel):
     nombre: str = Field(description='Nombre del tamaño: "Grande", "Personal", "Único"...')
     precio: int = Field(description="Precio de venta en pesos enteros (15000, no 15)")
@@ -281,9 +346,21 @@ def build_catalog_tools(contact):
     """Las tools de la carta, atadas al contacto (el dueño) que escribe."""
 
     @tool
+    def ver_carta(categoria: str = "") -> str:
+        """La carta para contestar preguntas: todos los productos, prendidos y
+        apagados, con descripción, precios, opciones e ingredientes de su
+        receta. Para saber qué lleva o qué no lleva algo, es esta.
+
+        Args:
+            categoria: solo esa ("granizados"); vacío, la carta entera
+        """
+        return _carta_entera(categoria)
+
+    @tool
     def buscar_en_carta(texto: str) -> str:
-        """Busca productos y categorías de la carta por nombre, INCLUIDOS los
-        apagados, con sus ids, negocio, estado, foto y los tamaños con precio.
+        """Busca productos y categorías de la carta por NOMBRE, para cambiarlos:
+        trae sus ids, estado, foto y tamaños con precio, INCLUIDOS los apagados.
+        No mira descripciones ni ingredientes: para eso es ver_carta.
 
         Args:
             texto: cómo lo dijo el dueño ("mango", "micheladas", "salchipapa")
@@ -298,7 +375,10 @@ def build_catalog_tools(contact):
         cats = _buscar(categorias, consulta, lambda c: c.name)[:6]
         prods = _buscar(productos, consulta, lambda p: p.name)[:12]
         if not cats and not prods:
-            return f"No hay nada en la carta parecido a '{consulta}'."
+            return (
+                f"No hay nada en la carta que se LLAME parecido a '{consulta}'. Si es algo que "
+                "llevan los productos (alcohol, leche, un ingrediente), míralo con ver_carta."
+            )
         lineas = []
         for categoria in cats:
             total = categoria.products.count()
@@ -768,6 +848,7 @@ def build_catalog_tools(contact):
         return f"Deshecho: {_describir(registro, deshecho=True)}."
 
     return [
+        ver_carta,
         buscar_en_carta,
         activar_producto,
         activar_categoria,

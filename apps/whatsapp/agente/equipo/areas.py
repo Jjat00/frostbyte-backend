@@ -45,17 +45,19 @@ AREAS = (
     Area(
         "carta",
         "productos, categorías, tamaños, precios, nombres, descripciones y fotos de la carta; "
-        "\"ya no hay mango\", \"prende las malteadas\"; preguntas sobre qué se vende y a cuánto; "
+        "\"ya no hay mango\", \"prende las malteadas\"; preguntas sobre qué se vende, a cuánto y qué "
+        "lleva (con alcohol, sin lácteos, lo más barato); "
         "recetas de preparación; y los saludos o la charla que no son de otra área",
-        VER_LA_CARTA | catalogo.MUTATING | {"buscar_en_carta", "ultimos_cambios_carta"},
+        VER_LA_CARTA | catalogo.MUTATING | {"ver_carta", "buscar_en_carta", "ultimos_cambios_carta"},
         _dueno,
     ),
     Area(
         "ventas",
         "cifras y consultas: cuánto se vendió, ganancias, finanzas del mes, lo más vendido, días "
-        "y horas fuertes, visitas, opiniones de los clientes y qué se habló en los chats de "
-        "WhatsApp. Solo consulta, no cambia nada",
-        frozenset(),
+        "y horas fuertes, visitas, opiniones de los clientes qué se habló en los chats de "
+        "WhatsApp, quiénes son los clientes, y cualquier otra pregunta sobre datos o historia del "
+        "negocio que las demás no puedan contestar. Solo consulta, no cambia nada",
+        frozenset({"consultar_datos", "ver_carta"}),
         _dueno,
     ),
     Area(
@@ -69,8 +71,8 @@ AREAS = (
         "local",
         "lo que pasa hoy en el local: abrir o cerrar, prender o apagar los domicilios, los "
         "pedidos de las mesas (anotarlos, agregar, quitar, cambiar de estado, cobrar, quién "
-        "debe) y las canciones pedidas",
-        frozenset({"buscar_producto", "consultar_producto"}),
+        "debe), las reservas, qué está sonando y las canciones pedidas",
+        frozenset({"buscar_producto", "consultar_producto", "ver_carta"}),
         _dueno,
     ),
     Area(
